@@ -635,7 +635,7 @@ app.get<{ Querystring: { url?: string } }>("/api/art", async (req, reply) => {
 /** JioSaavn upstream proxy: /api.php?__call=... is not covered by /api/<route> handlers,
  *  so forward it to the configured JioSaavn base (env-overridable, defaults to jiosaavn.com). */
 app.get<{ Querystring: Record<string, string> }>("/api.php", async (req, reply) => {
-  const origin = new URL(JIOSAAVN_BASE).origin;
+  const origin = new URL(BASE).origin;
   const target = new URL(req.url, origin);
   try {
     const upstream = await fetch(target.toString(), {
