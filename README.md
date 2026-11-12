@@ -39,10 +39,19 @@ Adding a source = one file in `server/` that returns the `Track`/`Collection`
 shapes from `shared/types.ts`, plus a `/api/stream/:id` branch. Jamendo, FMA,
 Jamendo, FMA and Internet Archive can be added through their licensed APIs.
 
+Autoplay (AutoQueue) works out of the box with JioSaavn data alone. Two optional
+environment variables upgrade it: `LASTFM_API_KEY` (artist-level similarity —
+Last.fm `artist.getsimilar`; a free key from last.fm/api) and
+`SOUNDCLOUD_CLIENT_ID`. Nothing is written to the repo; pass them at launch:
+`LASTFM_API_KEY=… npm run dev`. Without them, those steps silently no-op.
+
 ## Features
 
 - **Player**: queue, shuffle, repeat one/all, crossfade fade-in/out, 0.75–2× speed,
-  sleep timer, seek, volume, Media Session (OS media keys / lock screen)
+  sleep timer, seek, volume, Media Session (OS media keys / lock screen),
+  **Autoplay (AutoQueue)**: the explicit queue plays fully; when it ends, up to 12 same-vibe tracks
+  (same artist › album › language › mood, scored server-side) are appended and marked in Up Next
+  so playback never stops and playlists/albums always finish first
 - **Library**: favorites, playlists (create/rename/delete/add/remove), history,
   offline downloads — persisted in SQLite via `node:sqlite`
 - **Lyrics**: LRCLIB exact match with fallbacks, LRC parsing, auto-scrolling

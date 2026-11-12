@@ -1,0 +1,16 @@
+node_modules
+dist
+data
+tests/*.png
+
+# Environment & secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local/build artifacts
+*.local
+*.log
+npm-debug.log*

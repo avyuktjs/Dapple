@@ -1,0 +1,768 @@
+import { create } from "zustand";
+import type { Lyrics, Playlist, Track } from "../../shared/types";
+import { api, streamUrl } from "./api";
+
+/** Normalise a title for duplicate detection (same song, re-uploads, feat. chaos). */
+const normTitle = (value?: string): string =>
+  (value ?? "")
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, " ")
+    .replace(/\b(official|music|video|audio|lyric(al)?s?|remaster(ed)?|slowed|reverb|hd|4k)\b/g, " ")
+    // same recording in different dress — these never make it a "different" song
+    .replace(/\b(lofi|flip|remix|mix|version|edit|cover|unplugged|karaoke|teaser|trailer|mashup|instrumental)\b/g, " ")
+    .replace(/\bfeat(\.|uring)?\s.*$/i, " ")
+    .replace(/\bft\.?\s.*$/i, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Same-song match across re-uploads: exact, one is a whole-word prefix of the
+ * other ("naam lofi flip" → "naam"), or the shorter normalized title is a
+ * prefix of the longer (≥5 chars, e.g. "espresso" ⊂ "espresso from house…").
+ * Word-prefix matching lets short 4-letter seeds like "Naam" still dedupe
+ * their re-uploads — the old "≥5 chars only" rule leaked all of them.
+ */
+const sameSong = (a: string, b: string): boolean => {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aw = a.split(" ").filter(Boolean);
+  const bw = b.split(" ").filter(Boolean);
+  if (!aw.length || !bw.length) return false;
+  const [short, long] = aw.length <= bw.length ? [aw, bw] : [bw, aw];
+  if (short.every((w, i) => long[i] === w)) return true; // word-boundary prefix
+  const sa = short.join(" ");
+  const la = long.join(" ");
+  return sa.length >= 5 && la.startsWith(sa);
+};
+
+const excludedByTitle = (titles: string[], n: string) => titles.some((t) => sameSong(t, n));
+
+/** Full exclusion: current + queue + recent listening history (preferred — avoids staleness). */
+const collectExclusions = (s: {
+  current: Track | null;
+  queue: Track[];
+  history: { track: Track }[];
+}) => {
+  const ids = new Set(s.queue.map((t) => t.id));
+  const titles: string[] = [];
+  const addT = (t: Track | null | undefined) => {
+    if (!t) return;
+    ids.add(t.id);
+    const n = normTitle(t.title);
+    if (n) titles.push(n);
+  };
+  addT(s.current);
+  for (const h of s.history.slice(0, 80)) addT(h.track);
+  return { ids, titles };
+};
+
+/** Minimal exclusion: current + queue only. Used when the full pool would empty. */
+const collectMinimalExclusions = (s: { current: Track | null; queue: Track[] }) => {
+  const ids = new Set(s.queue.map((t) => t.id));
+  const titles: string[] = [];
+  const addT = (t: Track | null | undefined) => {
+    if (!t) return;
+    ids.add(t.id);
+    const n = normTitle(t.title);
+    if (n) titles.push(n);
+  };
+  addT(s.current);
+  return { ids, titles };
+};
+
+const dedupePool = (
+  tracks: Track[],
+  exclude: { ids: Set<string>; titles: string[] }
+): Track[] => {
+  const out: Track[] = [];
+  const seen = new Set<string>();
+  for (const t of tracks) {
+    if (exclude.ids.has(t.id)) continue;
+    const n = normTitle(t.title);
+    if (!n || seen.has(n) || excludedByTitle(exclude.titles, n)) continue;
+    seen.add(n);
+    out.push(t);
+    if (out.length >= 24) break;
+  }
+  return out;
+};
+
+/** How many autoplay picks get appended to the queue (and shown in Up Next) in one go. */
+const AUTOPLAY_BATCH = 12;
+/** At most this many picks per primary artist in a batch — the rest must be other voices. */
+const AUTOPLAY_MAX_PER_ARTIST = 4;
+
+/** First artist (lowercased) — the unit the per-artist cap is applied to. */
+const primaryArtistKey = (t: Track) => (t.artist ?? "").split(",")[0].trim().toLowerCase();
+
+export type Repeat = "off" | "all" | "one";
+
+const LS = {
+  get<T>(key: string, fallback: T): T {
+    try {
+      const raw = localStorage.getItem(`sonora:${key}`);
+      return raw ? (JSON.parse(raw) as T) : fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  set(key: string, value: unknown) {
+    try {
+      localStorage.setItem(`sonora:${key}`, JSON.stringify(value));
+    } catch {
+      /* quota */
+    }
+  },
+};
+
+interface State {
+  current: Track | null;
+  queue: Track[];
+  index: number;
+  playing: boolean;
+  loading: boolean;
+  position: number;
+  duration: number;
+  volume: number;
+  muted: boolean;
+  rate: number;
+  shuffle: boolean;
+  repeat: Repeat;
+  crossfade: boolean;
+  crossfadeSeconds: number;
+  autoplay: boolean;
+  sleepAt: number | null;
+  error: string | null;
+  lyrics: Lyrics | null;
+  lyricsLoading: boolean;
+  showNowPlaying: boolean;
+  showQueue: boolean;
+  toast: string | null;
+
+  favorites: Track[];
+  playlists: Playlist[];
+  history: { track: Track; playedAt: number }[];
+  downloaded: string[];
+
+  room: { code: string; role: "host" | "guest"; peers: number } | null;
+  /** Index in `queue` where the autoplay-appended section starts; null when the queue is all explicit. */
+  autoplayFrom: number | null;
+
+  play: (track: Track, queue?: Track[], index?: number) => void;
+  playCollection: (tracks: Track[], start?: number) => void;
+  toggle: () => void;
+  next: (auto?: boolean) => void;
+  prev: () => void;
+  seek: (seconds: number) => void;
+  setVolume: (v: number) => void;
+  toggleMute: () => void;
+  setRate: (r: number) => void;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
+  setCrossfade: (v: boolean) => void;
+  setCrossfadeSeconds: (seconds: number) => void;
+  setAutoplay: (v: boolean) => void;
+  advanceAutoplay: () => Promise<void>;
+  setSleep: (minutes: number | null) => void;
+  enqueue: (track: Track, next?: boolean) => void;
+  removeFromQueue: (index: number) => void;
+  clearQueue: () => void;
+  /** Move a queue item from one position to another, keeping the current index and autoplay boundary correct. */
+  moveInQueue: (from: number, to: number) => void;
+
+  setShowNowPlaying: (v: boolean) => void;
+  setShowQueue: (v: boolean) => void;
+  notify: (msg: string) => void;
+
+  loadLibrary: () => Promise<void>;
+  toggleFavorite: (t: Track) => Promise<void>;
+  isFavorite: (id: string) => boolean;
+  createPlaylist: (name: string) => Promise<Playlist | undefined>;
+  deletePlaylist: (id: string) => Promise<void>;
+  addToPlaylist: (playlistId: string, t: Track) => Promise<void>;
+  download: (t: Track) => Promise<void>;
+  setRoom: (room: State["room"]) => void;
+}
+
+/* ---------------- audio engine ---------------- */
+
+let el: HTMLAudioElement | null = null;
+let tick: number | null = null;
+let sleepTimer: ReturnType<typeof setInterval> | null = null;
+let loadingNewSrc = false;
+
+function audio(): HTMLAudioElement {
+  if (!el) {
+    el = new Audio();
+    el.setAttribute("data-sonora-audio", "");
+    el.style.display = "none";
+    if (typeof document !== "undefined") document.body.appendChild(el);
+    el.preload = "auto";
+    el.crossOrigin = "anonymous";
+  }
+  return el;
+}
+
+function cancelCrossfade() {
+  // no-op — crossfade removed
+}
+
+function fadeTo(target: number): void {
+  audio().volume = Math.min(1, Math.max(0, target));
+}
+
+function startTicker(set: () => void): void {
+  if (tick) window.clearInterval(tick);
+  tick = window.setInterval(() => {
+    if (el) set();
+  }, 250);
+}
+
+export const usePlayer = create<State>((set, get) => {
+  const effectiveVolume = () => {
+    const { volume, muted } = get();
+    const v = muted ? 0 : volume;
+    return Math.min(1, Math.max(0, v));
+  };
+
+  const tickerCb = () => {
+    const a = audio();
+    if (!a) return;
+    const patch: Partial<State> = { position: a.currentTime };
+    if (Number.isFinite(a.duration) && a.duration > 0) patch.duration = a.duration;
+    set(patch as State);
+
+    // Advance when track naturally ends
+    if (a.ended && !loadingNewSrc) {
+      usePlayer.getState().next(true);
+    }
+  };
+
+  const load = async (track: Track, autoplay: boolean) => {
+    const a = audio();
+    set({ loading: true, error: null, position: 0, duration: track.duration || 0, lyrics: null, lyricsLoading: true });
+    // Guard against 'ended' firing on the old src as we swap it out
+    loadingNewSrc = true;
+    a.src = streamUrl(track.id);
+    a.load();
+    a.playbackRate = get().rate;
+    a.volume = 0;
+    try {
+      await a.play();
+      loadingNewSrc = false;
+      a.volume = effectiveVolume();
+      set({ playing: true, loading: false });
+      startTicker(tickerCb);
+      // Recent plays live in the browser (localStorage) — this device decides its own list.
+      set((s) => {
+        const filtered = s.history.filter((h) => h.track.id !== track.id);
+        const next = [{ track, playedAt: Date.now() }, ...filtered].slice(0, 60);
+        LS.set("history", next);
+        return { history: next };
+      });
+      void api
+        .lyrics(track)
+        .then((lyrics) => set({ lyrics, lyricsLoading: false }))
+        .catch(() => set({ lyrics: null, lyricsLoading: false }));
+      if ("mediaSession" in navigator) setMediaSession(track);
+      if (!autoplay) a.pause();
+    } catch (err) {
+      loadingNewSrc = false;
+      set({ playing: false, loading: false, lyricsLoading: false, error: "Could not play this track." });
+      console.warn(err);
+    }
+  };
+
+  return {
+    current: null,
+    queue: [],
+    index: -1,
+    playing: false,
+    loading: false,
+    position: 0,
+    duration: 0,
+    volume: Math.min(1, Math.max(0, LS.get("volume", 0.9))),
+    muted: false,
+    rate: LS.get("rate", 1),
+    shuffle: LS.get("shuffle", false),
+    repeat: LS.get<Repeat>("repeat", "off"),
+    crossfade: (() => {
+      const migrated = LS.get("crossfadeMigrated", false);
+      let v = LS.get<boolean>("crossfade", false);
+      if (!migrated && v === true) {
+        v = false;
+        LS.set("crossfade", false);
+      }
+      LS.set("crossfadeMigrated", true);
+      return v;
+    })(),
+    crossfadeSeconds: LS.get("crossfadeSeconds", 12),
+    autoplay: LS.get("autoplay", true),
+    sleepAt: null,
+    error: null,
+    lyrics: null,
+    lyricsLoading: false,
+
+    showNowPlaying: false,
+    showQueue: false,
+    toast: null,
+
+    favorites: [],
+    playlists: [],
+    history: LS.get<{ track: Track; playedAt: number }[]>("history", []),
+    downloaded: LS.get<string[]>("downloaded", []),
+    room: null,
+    autoplayFrom: null,
+
+    play: (track, queue, index) => {
+      cancelCrossfade();
+      const sameQueue = !!queue && queue === get().queue;
+      const q = queue?.length ? queue : [track];
+      const i = typeof index === "number" ? index : q.findIndex((t) => t.id === track.id);
+      set({ queue: q, index: i < 0 ? 0 : i, current: track, ...(sameQueue ? {} : { autoplayFrom: null }) });
+      void load(track, true);
+    },
+
+    playCollection: (tracks, start = 0) => {
+      if (!tracks.length) return;
+      cancelCrossfade();
+      const track = tracks[start];
+      set({ queue: tracks, index: start, current: track, autoplayFrom: null });
+      void load(track, true);
+    },
+
+    toggle: () => {
+      const a = audio();
+      if (!get().current) return;
+      if (a.paused) {
+        void a.play();
+        fadeTo(effectiveVolume());
+        set({ playing: true });
+        startTicker(tickerCb);
+      } else {
+        a.pause();
+        set({ playing: false });
+      }
+    },
+
+    next: (auto = false) => {
+      cancelCrossfade();
+      const { queue, index, shuffle, repeat } = get();
+      if (!queue.length) return;
+      if (repeat === "one") {
+        const a = audio();
+        a.currentTime = 0;
+        void a.play();
+        return;
+      }
+      let nextIndex: number;
+      if (shuffle && queue.length > 1) {
+        do nextIndex = Math.floor(Math.random() * queue.length);
+        while (nextIndex === index);
+      } else {
+        nextIndex = index + 1;
+      }
+      if (nextIndex >= queue.length) {
+        if (repeat === "all") nextIndex = 0;
+        else if (get().autoplay) {
+          void get().advanceAutoplay();
+          return;
+        }
+        else {
+          const a = audio();
+          a.pause();
+          set({ playing: false });
+          return;
+        }
+      }
+      const track = queue[nextIndex];
+      set({ index: nextIndex, current: track });
+      void load(track, true);
+    },
+
+    prev: () => {
+      cancelCrossfade();
+      const { queue, index } = get();
+      const a = audio();
+      if (a.currentTime > 4 || index <= 0) {
+        a.currentTime = 0;
+        return;
+      }
+      const track = queue[index - 1];
+      if (!track) return;
+      set({ index: index - 1, current: track });
+      void load(track, true);
+    },
+
+    seek: (seconds) => {
+      const a = audio();
+      a.currentTime = Math.max(0, Math.min(seconds, a.duration || 0));
+      set({ position: a.currentTime });
+    },
+
+    setVolume: (v) => {
+      const clamped = Math.min(1, Math.max(0, v));
+      LS.set("volume", clamped);
+      set({ volume: clamped, muted: false });
+      audio().volume = clamped;
+    },
+
+    toggleMute: () => {
+      const muted = !get().muted;
+      set({ muted });
+      audio().volume = muted ? 0 : Math.min(1, Math.max(0, get().volume));
+    },
+
+    setRate: (r) => {
+      LS.set("rate", r);
+      set({ rate: r });
+      audio().playbackRate = r;
+    },
+
+    toggleShuffle: () => {
+      const shuffle = !get().shuffle;
+      LS.set("shuffle", shuffle);
+      set({ shuffle });
+    },
+
+    cycleRepeat: () => {
+      const order: Repeat[] = ["off", "all", "one"];
+      const repeat = order[(order.indexOf(get().repeat) + 1) % order.length];
+      LS.set("repeat", repeat);
+      set({ repeat });
+    },
+
+    setCrossfade: (v) => {
+      LS.set("crossfade", v);
+      set({ crossfade: v });
+    },
+
+    setCrossfadeSeconds: (seconds) => {
+      const crossfadeSeconds = Math.max(1, Math.min(12, Math.round(seconds)));
+      LS.set("crossfadeSeconds", crossfadeSeconds);
+      set({ crossfadeSeconds });
+    },
+
+    setAutoplay: (v) => {
+      LS.set("autoplay", v);
+      set({ autoplay: v });
+    },
+
+    advanceAutoplay: async () => {
+      const s = get();
+      const current = s.current;
+      if (!current) return;
+      // The explicit queue is exhausted — refill it with ranked, same-vibe
+      // tracks (server scores: artist > album > language > mood) and APPEND
+      // them so the playlist/album you started plays fully first, the picks
+      // show up in Up Next, and prev/skip still work across the boundary.
+      set({ loading: true });
+      let tracks: Track[] = [];
+      try {
+        const res = await api.related(current);
+        tracks = res.tracks ?? [];
+      } catch {
+        tracks = [];
+      }
+      // Prefer excluding everything heard; fall back to minimal if that empties the pool.
+      const minimal = collectMinimalExclusions(get());
+      const idOnly = { ids: minimal.ids, titles: [] as string[] };
+      const pickFrom = (ex: { ids: Set<string>; titles: string[] }): Track[] => {
+        const out: Track[] = [];
+        const outIds = new Set<string>();
+        const outTitles: string[] = [];
+        const artistCount = new Map<string, number>();
+        const eligible = dedupePool(tracks, ex);
+        // Seed the anti-repetition clock with the track that is CURRENTLY playing
+        // (the last explicit queue track) — otherwise an artist-heavy seed opens
+        // with four of its own.
+        let lastKey = primaryArtistKey(current);
+        const tryFill = (pass: 1 | 2 | 3) => {
+          for (const candidate of eligible) {
+            if (out.length >= AUTOPLAY_BATCH) break;
+            if (outIds.has(candidate.id)) continue;
+            const key = primaryArtistKey(candidate);
+            const count = artistCount.get(key) ?? 0;
+            if (count >= AUTOPLAY_MAX_PER_ARTIST) continue;
+            const n = normTitle(candidate.title);
+            if (n && excludedByTitle(outTitles, n)) continue;
+            // Pass 1+2: never the same primary artist as the previous pick when
+            // any different-artist candidate exists (radio-anti-clustering).
+            if (pass < 3 && key === lastKey) continue;
+            out.push(candidate);
+            outIds.add(candidate.id);
+            artistCount.set(key, count + 1);
+            if (n) outTitles.push(n);
+            lastKey = key;
+          }
+        };
+        tryFill(1); // strict: different artist than the previous pick
+        tryFill(2); // relaxed: same artist allowed, still capped per artist
+        tryFill(3); // last resort: ignore the consecutive-artist rule entirely
+        return out;
+      };
+      // Progressively relax exclusions — heard-history → current queue only → ids only
+      // (never re-adds a track that is already queued) — so playback never dead-ends.
+      let picks = pickFrom(collectExclusions(s));
+      if (!picks.length) picks = pickFrom(minimal);
+      if (!picks.length) picks = pickFrom(idOnly);
+      if (!picks.length) {
+        const a = audio();
+        a.pause();
+        set({ playing: false, loading: false });
+        get().notify("No similar songs found");
+        return;
+      }
+      const { queue, index } = get();
+      // Drop anything stale after the current position, then append the batch.
+      const base = queue.slice(0, Math.max(0, index) + 1);
+      set({ queue: [...base, ...picks], index: base.length, current: picks[0], autoplayFrom: base.length });
+      void load(picks[0], true);
+      get().notify("Autoplay · similar songs queued");
+    },
+
+    setSleep: (minutes) => {
+      if (sleepTimer) {
+        clearInterval(sleepTimer);
+        sleepTimer = null;
+      }
+      if (!minutes) {
+        set({ sleepAt: null });
+        return;
+      }
+      const at = Date.now() + minutes * 60_000;
+      set({ sleepAt: at });
+      sleepTimer = setInterval(() => {
+        if (Date.now() >= at) {
+          const a = audio();
+          a.pause();
+          set({ playing: false, sleepAt: null });
+          if (sleepTimer) clearInterval(sleepTimer);
+          sleepTimer = null;
+          get().notify("Sleep timer finished");
+        }
+      }, 1000);
+    },
+
+    enqueue: (track, next = false) => {
+      const { queue, index, autoplayFrom } = get();
+      const insertAt = next ? index + 1 : queue.length;
+      const copy = [...queue];
+      copy.splice(insertAt, 0, track);
+      // Keep the autoplay boundary correct when inserting before it.
+      const autoplayFromNext =
+        autoplayFrom != null && insertAt <= autoplayFrom ? autoplayFrom + 1 : autoplayFrom;
+      set({ queue: copy, autoplayFrom: autoplayFromNext });
+      get().notify(next ? "Playing next" : "Added to queue");
+    },
+
+    removeFromQueue: (i) =>
+      set((s) => {
+        const queue = s.queue.filter((_, idx) => idx !== i);
+        let autoplayFrom = s.autoplayFrom;
+        if (autoplayFrom != null) {
+          if (i < autoplayFrom) autoplayFrom -= 1;
+          if (autoplayFrom >= queue.length) autoplayFrom = null; // autoplay section fully removed
+        }
+        return { queue, index: i < s.index ? s.index - 1 : s.index, autoplayFrom };
+      }),
+
+    moveInQueue: (from, to) =>
+      set((s) => {
+        const queue = [...s.queue];
+        if (from < 0 || from >= queue.length) return {};
+        const [item] = queue.splice(from, 1);
+        const insertAt = Math.max(0, Math.min(to, queue.length));
+        queue.splice(insertAt, 0, item);
+        let index = s.index;
+        if (from === index) index = insertAt;
+        else if (from < index && insertAt >= index) index -= 1;
+        else if (from > index && insertAt <= index) index += 1;
+        let autoplayFrom = s.autoplayFrom;
+        if (autoplayFrom != null) {
+          if (from < autoplayFrom && insertAt >= autoplayFrom) autoplayFrom -= 1;
+          else if (from >= autoplayFrom && insertAt < autoplayFrom) autoplayFrom += 1;
+        }
+        return { queue, index, autoplayFrom };
+      }),
+
+    clearQueue: () => set((s) => ({ queue: s.current ? [s.current] : [], index: 0, autoplayFrom: null })),
+
+    setShowNowPlaying: (v) => set({ showNowPlaying: v }),
+    setShowQueue: (v) => set({ showQueue: v }),
+
+    notify: (msg) => {
+      set({ toast: msg });
+      window.setTimeout(() => {
+        if (get().toast === msg) set({ toast: null });
+      }, 2200);
+    },
+
+    loadLibrary: async () => {
+      const [favorites, playlists] = await Promise.all([
+        api.favorites().catch(() => []),
+        api.playlists().catch(() => []),
+      ]);
+      // No server fallback for history — this browser owns its recently-played list.
+      set({ favorites, playlists });
+    },
+
+    toggleFavorite: async (t) => {
+      const has = get().favorites.some((f) => f.id === t.id);
+      if (has) {
+        set((s) => ({ favorites: s.favorites.filter((f) => f.id !== t.id) }));
+        await api.removeFavorite(t.id).catch(() => {});
+        get().notify("Removed from favorites");
+      } else {
+        set((s) => ({ favorites: [t, ...s.favorites] }));
+        await api.addFavorite(t).catch(() => {});
+        get().notify("Added to favorites");
+      }
+    },
+
+    isFavorite: (id) => get().favorites.some((f) => f.id === id),
+
+    createPlaylist: async (name) => {
+      const pl = await api.createPlaylist(name);
+      set((s) => ({ playlists: [pl, ...s.playlists] }));
+      get().notify("Playlist created");
+      return pl;
+    },
+
+    deletePlaylist: async (id) => {
+      set((s) => ({ playlists: s.playlists.filter((p) => p.id !== id) }));
+      await api.deletePlaylist(id).catch(() => {});
+    },
+
+    addToPlaylist: async (playlistId, t) => {
+      const updated = await api.addToPlaylist(playlistId, t);
+      set((s) => ({ playlists: s.playlists.map((p) => (p.id === playlistId ? updated : p)) }));
+      get().notify("Added to playlist");
+    },
+
+    download: async (t) => {
+      if (get().downloaded.includes(t.id)) {
+        set((s) => ({ downloaded: s.downloaded.filter((id) => id !== t.id) }));
+        LS.set("downloaded", get().downloaded);
+        get().notify("Removed download marker");
+        return;
+      }
+      get().notify("Downloading…");
+      try {
+        const res = await fetch(streamUrl(t.id));
+        if (!res.ok) throw new Error(String(res.status));
+        // Consume the body so the service worker stores it in the audio cache.
+        await res.blob();
+        const downloaded = [...get().downloaded, t.id];
+        set({ downloaded });
+        LS.set("downloaded", downloaded);
+        get().notify("Saved for offline");
+      } catch {
+        get().notify("Download failed");
+      }
+    },
+
+    setRoom: (room) => set({ room }),
+  };
+});
+
+interface PersistedPlayerState {
+  current: Track;
+  queue: Track[];
+  index: number;
+  autoplayFrom: number | null;
+  position?: number;
+}
+
+function setMediaSession(track: Track) {
+  if (!("mediaSession" in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: track.title,
+    artist: track.artist,
+    album: track.album ?? "Unknown album",
+    artwork: track.artwork
+      ? [
+          { src: track.artwork, sizes: "480x480", type: "image/jpeg" },
+          { src: track.artwork, sizes: "96x96", type: "image/jpeg" },
+        ]
+      : [],
+  });
+}
+
+/* ---------------- wiring ---------------- */
+
+if (typeof window !== "undefined") {
+  const a = audio();
+  a.addEventListener("ended", () => {
+    if (loadingNewSrc) return;
+    usePlayer.getState().next(true);
+  });
+  a.addEventListener("error", () => usePlayer.setState({ loading: false }));
+  a.volume = usePlayer.getState().muted ? 0 : Math.min(1, Math.max(0, usePlayer.getState().volume));
+  a.playbackRate = usePlayer.getState().rate;
+
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__sonora = usePlayer;
+
+  // Restore the player from the last snapshot so a refresh keeps the song loaded
+  // (paused — autoplay needs a user gesture anyway) and MediaSession shows it.
+  const saved = LS.get<PersistedPlayerState | null>("playerState", null);
+  if (saved && saved.current) {
+    const a = audio();
+    a.preload = "metadata";
+    a.src = streamUrl(saved.current.id);
+    a.load();
+    if (saved.position) a.currentTime = saved.position;
+    a.volume = usePlayer.getState().muted ? 0 : Math.min(1, Math.max(0, usePlayer.getState().volume));
+    a.playbackRate = usePlayer.getState().rate;
+    usePlayer.setState({
+      current: saved.current,
+      queue: Array.isArray(saved.queue) && saved.queue.length ? saved.queue : [saved.current],
+      index: Math.max(0, Math.min(saved.index ?? 0, (saved.queue?.length ?? 1) - 1)),
+      autoplayFrom: saved.autoplayFrom ?? null,
+      position: saved.position ?? 0,
+      duration: saved.current.duration || 0,
+      playing: false,
+      loading: false,
+    });
+    setMediaSession(saved.current);
+  }
+
+  // Persist the player state on change (debounced) so a refresh or a cold boot
+  // picks up exactly where this device left off.
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+  usePlayer.subscribe((s) => {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      if (!s.current) {
+        LS.set("playerState", null);
+        return;
+      }
+      const position = audio()?.currentTime || s.position || 0;
+      LS.set("playerState", { current: s.current, queue: s.queue, index: s.index, autoplayFrom: s.autoplayFrom, position });
+    }, 350);
+  });
+
+  if ("mediaSession" in navigator) {
+    const s = usePlayer.getState();
+    navigator.mediaSession.setActionHandler("play", () => s.toggle());
+    navigator.mediaSession.setActionHandler("pause", () => s.toggle());
+    navigator.mediaSession.setActionHandler("nexttrack", () => s.next());
+    navigator.mediaSession.setActionHandler("previoustrack", () => s.prev());
+    navigator.mediaSession.setActionHandler("seekto", (d) => {
+      if (typeof d.seekTime === "number") s.seek(d.seekTime);
+    });
+  }
+
+  window.addEventListener("keydown", (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target && /input|textarea|select/i.test(target.tagName)) return;
+    const s = usePlayer.getState();
+    if (e.code === "Space") {
+      e.preventDefault();
+      s.toggle();
+    } else if (e.code === "ArrowRight" && e.shiftKey) s.next();
+    else if (e.code === "ArrowLeft" && e.shiftKey) s.prev();
+    else if (e.code === "KeyM") s.toggleMute();
+  });
+}

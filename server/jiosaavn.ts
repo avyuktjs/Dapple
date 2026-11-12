@@ -1,0 +1,597 @@
+import type { Collection, CollectionDetail, Track } from "../shared/types.ts";
+import * as crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+
+const BASE = "https://www.jiosaavn.com/api.php";
+const KEY = "38346591";
+
+interface JioArtist { id: string; name: string; role?: string; image?: string; perma_url?: string; type?: string }
+interface JioSong {
+  id: string;
+  title?: string;
+  song?: string;
+  album?: string;
+  year?: string;
+  image?: string;
+  duration?: string;
+  language?: string;
+  play_count?: string | number;
+  "320kbps"?: string | boolean;
+  encrypted_media_url?: string;
+  encrypted_drm_media_url?: string;
+  albumid?: string;
+  album_id?: string;
+  perma_url?: string;
+  primary_artists?: string;
+  primary_artists_id?: string;
+  music?: string;
+  singers?: string;
+  more_info?: {
+    album?: string;
+    album_id?: string;
+    duration?: string;
+    "320kbps"?: string | boolean;
+    encrypted_media_url?: string;
+    artistMap?: {
+      primary_artists?: JioArtist[];
+      artists?: JioArtist[];
+    };
+  };
+  artistMap?: {
+    primary_artists?: JioArtist[];
+    artists?: JioArtist[];
+  };
+}
+
+function decode(s: unknown): string {
+  return String(s ?? "")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&#039;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ");
+}
+
+function art(url?: string): string | undefined {
+  if (!url) return undefined;
+  return url.replace(/50x50|150x150/g, "500x500");
+}
+
+function rawAlbum(s: JioSong): string {
+  return decode(s.album ?? s.more_info?.album ?? "");
+}
+
+function rawDuration(s: JioSong): number {
+  const d = s.duration ?? s.more_info?.duration;
+  return Math.round(Number(d) || 0);
+}
+
+function rawArtists(s: JioSong): string {
+  const pa = s.more_info?.artistMap?.primary_artists ?? s.artistMap?.primary_artists;
+  if (pa && pa.length) return pa.map((a) => a.name).join(", ");
+  if (s.primary_artists) return decode(s.primary_artists);
+  if (s.singers) return decode(s.singers);
+  if (s.music) return decode(s.music);
+  return "Unknown artist";
+}
+
+function rawEncrypted(s: JioSong): string | undefined {
+  return s.encrypted_media_url ?? s.more_info?.encrypted_media_url;
+}
+
+function raw320(s: JioSong): boolean {
+  const v = s["320kbps"] ?? s.more_info?.["320kbps"];
+  return v === true || v === "true";
+}
+
+function rawAlbumId(s: JioSong): string | undefined {
+  return s.albumid ?? s.album_id ?? s.more_info?.album_id;
+}
+
+/** Primary-artist ids for a song, across the payload shapes the API returns. */
+function primaryArtistIds(s: JioSong): string[] {
+  const pa = s.more_info?.artistMap?.primary_artists ?? s.artistMap?.primary_artists;
+  if (pa && pa.length) return pa.map((a) => String(a.id).trim()).filter(Boolean);
+  if (s.primary_artists_id) return String(s.primary_artists_id).split(",").map((x) => x.trim()).filter(Boolean);
+  return [];
+}
+
+function rawArtistId(s: JioSong): string | undefined {
+  const pa = s.more_info?.artistMap?.primary_artists ?? s.artistMap?.primary_artists;
+  if (pa && pa.length) return pa[0].id;
+  if (s.primary_artists_id) return String(s.primary_artists_id).split(",")[0]?.trim();
+  return undefined;
+}
+
+function rawArtistsList(s: JioSong): { id: string; name: string }[] {
+  const pa = s.more_info?.artistMap?.primary_artists ?? s.artistMap?.primary_artists;
+  if (pa && pa.length) return pa.map((a) => ({ id: a.id, name: a.name }));
+  if (s.primary_artists && s.primary_artists_id) {
+    const names = decode(s.primary_artists).split(",").map((x) => x.trim()).filter(Boolean);
+    const ids = String(s.primary_artists_id).split(",").map((x) => x.trim()).filter(Boolean);
+    return names.map((name, i) => ({ id: ids[i] ?? "", name })).filter((a) => a.id);
+  }
+  return [];
+}
+
+export function toTrack(s: JioSong): Track {
+  const title = decode(s.title ?? s.song ?? "Unknown");
+  const artist = rawArtists(s);
+  const album = rawAlbum(s) || undefined;
+  const id = String(s.id);
+  return {
+    id: `jiosaavn:${id}`,
+    source: "jiosaavn",
+    sourceId: id,
+    title,
+    artist,
+    artistId: rawArtistId(s),
+    artists: rawArtistsList(s),
+    album,
+    collectionId: rawAlbumId(s) ? `jiosaavn:album:${rawAlbumId(s)}` : undefined,
+    artwork: art(s.image),
+    duration: rawDuration(s),
+    playable: Boolean(rawEncrypted(s)),
+    language: typeof s.language === "string" && s.language ? s.language.toLowerCase() : undefined,
+  };
+}
+
+const normKey = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, " ")
+    .replace(/feat(\.|uring)?.*$/i, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+const fetchCache = new Map<string, { data: any; at: number }>();
+const FETCH_TTL = 5 * 60_000;
+
+async function fetchJson(url: string): Promise<any> {
+  const cached = fetchCache.get(url);
+  if (cached && Date.now() - cached.at < FETCH_TTL) return cached.data;
+  const res = await fetch(url, {
+    headers: { "user-agent": "Dapple/0.1", accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`jiosaavn ${url}: ${res.status}`);
+  const data = await res.json();
+  fetchCache.set(url, { data, at: Date.now() });
+  return data;
+}
+
+function apiUrl(call: string, params: Record<string, string | number> = {}): string {
+  const url = new URL(BASE);
+  url.searchParams.set("__call", call);
+  url.searchParams.set("_format", "json");
+  url.searchParams.set("_marker", "0");
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
+  return url.toString();
+}
+
+function decryptMediaUrl(enc: string): string {
+  try {
+    const decipher = crypto.createDecipheriv("des-ecb", KEY, null);
+    decipher.setAutoPadding(false);
+    const buf = Buffer.from(enc, "base64");
+    const out = Buffer.concat([decipher.update(buf), decipher.final()]);
+    const text = out.toString("utf8").replace(/[\x00-\x1f]+$/g, "");
+    const m = text.match(/https?:\/\/[^\s]+/);
+    return m ? m[0] : text.trim();
+  } catch {
+    const tmpIn = `/tmp/opencode/jiosaavn_${Date.now()}.b64`;
+    const tmpOut = `/tmp/opencode/jiosaavn_${Date.now()}.bin`;
+    mkdirSync("/tmp/opencode", { recursive: true });
+    writeFileSync(tmpIn, enc);
+    execFileSync("openssl", ["enc", "-d", "-des-ecb", "-K", Buffer.from(KEY).toString("hex"), "-nopad", "-base64", "-in", tmpIn, "-out", tmpOut], { stdio: "ignore" });
+    const buf = readFileSync(tmpOut);
+    const text = buf.toString("utf8").replace(/[\x00-\x1f]+$/g, "");
+    const m = text.match(/https?:\/\/[^\s]+/);
+    try { unlinkSync(tmpIn); unlinkSync(tmpOut); } catch {}
+    return m ? m[0] : text.trim();
+  }
+}
+
+async function songDetails(id: string): Promise<JioSong> {
+  const url = apiUrl("song.getDetails", { pids: id });
+  const body = await fetchJson(url);
+  if (body && body[id]) return body[id] as JioSong;
+  if (Array.isArray(body)) return body[0] as JioSong;
+  return body as JioSong;
+}
+
+function searchResultToSong(r: any): JioSong {
+  return {
+    id: r.id,
+    title: r.title,
+    song: r.title,
+    album: r.more_info?.album,
+    image: r.image,
+    year: r.year,
+    language: r.language,
+    duration: r.more_info?.duration,
+    "320kbps": r.more_info?.["320kbps"],
+    encrypted_media_url: r.more_info?.encrypted_media_url,
+    albumid: r.more_info?.album_id,
+    artistMap: r.more_info?.artistMap,
+    primary_artists: r.more_info?.artistMap?.primary_artists?.map((a: JioArtist) => a.name).join(", "),
+  };
+}
+
+function mapPlaylistCollection(p: any): Collection {
+  return {
+    id: `jiosaavn:playlist:${p.listid ?? p.id}`,
+    source: "jiosaavn",
+    kind: "playlist",
+    title: decode(p.listname ?? p.title),
+    subtitle: p.count ? `${p.count} songs` : (p.subtitle && !/jiosaavn/i.test(p.subtitle) ? p.subtitle : undefined),
+    artwork: art(p.image),
+    trackCount: Number(p.count ?? p.song_count) || undefined,
+  };
+}
+
+function mapAlbumCollection(a: any): Collection {
+  const artists = a.Artist?.music?.map((m: any) => m.name).join(", ") ?? a.subtitle;
+  return {
+    id: `jiosaavn:album:${a.albumid ?? a.id}`,
+    source: "jiosaavn",
+    kind: "album",
+    title: decode(a.title ?? a.text ?? a.name),
+    subtitle: artists ? decode(artists) : undefined,
+    artwork: art(a.image),
+    trackCount: undefined,
+  };
+}
+
+function mapArtistCollection(a: any): Collection {
+  return {
+    id: `jiosaavn:artist:${a.id}`,
+    source: "jiosaavn",
+    kind: "artist",
+    title: decode(a.name ?? a.title),
+    subtitle: a.subtitle ?? undefined,
+    artwork: art(a.image),
+    trackCount: undefined,
+  };
+}
+
+export const jiosaavn = {
+  toTrack,
+
+  track: async (id: string): Promise<Track> => {
+    const d = await songDetails(id);
+    return toTrack(d);
+  },
+
+  streamUrl: async (id: string): Promise<string> => {
+    const d = await songDetails(id);
+    const enc = rawEncrypted(d);
+    if (!enc) throw new Error("no_encrypted_url");
+    let url = decryptMediaUrl(enc);
+    if (raw320(d)) url = url.replace(/_\d+\.mp4/, "_320.mp4");
+    return url;
+  },
+
+  lyrics: async (artist: string, title: string, songId?: string): Promise<string | null> => {
+    try {
+      let id = songId ?? "";
+      if (!id || /^[a-zA-Z0-9_-]{1,15}$/.test(id) === false) {
+        const res = await fetchJson(apiUrl("search.getResults", { q: `${title} ${artist}`, p: 1, n: 5, ctx: "web6dot0", api_version: 4 }));
+        id = res?.results?.[0]?.id ?? "";
+      }
+      if (!id) return null;
+      const url = `${BASE}?__call=lyrics.getLyrics&cc=in&_marker=0&_format=json&lyrics_id=${encodeURIComponent(id)}&ctx=web6dot0`;
+      const body = await fetchJson(url);
+      if (body?.lyrics) return String(body.lyrics).replace(/<br\s*\/?>/gi, "\n").trim();
+      return null;
+    } catch {
+      return null;
+    }
+  },
+
+  search: async (query: string): Promise<{ tracks: Track[]; collections: Collection[] }> => {
+    const [songsRes, albumsRes, playlistsRes, artistsRes] = await Promise.allSettled([
+      fetchJson(apiUrl("search.getResults", { q: query, p: 1, n: 20, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getAlbumResults", { q: query, p: 1, n: 12, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getPlaylistResults", { q: query, p: 1, n: 12, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getArtistResults", { q: query, p: 1, n: 8, ctx: "web6dot0", api_version: 4 })),
+    ]);
+
+    const tracks: Track[] = [];
+    const byKey = new Map<string, { index: number; albumLen: number }>();
+    if (songsRes.status === "fulfilled") {
+      const results = songsRes.value?.results ?? [];
+      for (const r of results) {
+        const song = searchResultToSong(r);
+        const track = toTrack(song);
+        const key = `${String(song.title ?? "").toLowerCase().trim()}|${String(song.duration ?? "").trim()}`;
+        if (key === "|") {
+          tracks.push(track);
+          continue;
+        }
+        const albumLen = String(song.album ?? "").length;
+        const prev = byKey.get(key);
+        if (prev) {
+          // Same recording already present; prefer the most "original" album (shortest album name).
+          if (albumLen < prev.albumLen) {
+            tracks[prev.index] = track;
+            byKey.set(key, { index: prev.index, albumLen });
+          }
+          continue;
+        }
+        byKey.set(key, { index: tracks.length, albumLen });
+        tracks.push(track);
+      }
+    }
+
+    const collections: Collection[] = [];
+    if (albumsRes.status === "fulfilled") {
+      for (const r of albumsRes.value?.results ?? []) collections.push(mapAlbumCollection(r));
+    }
+    if (playlistsRes.status === "fulfilled") {
+      for (const r of playlistsRes.value?.results ?? []) collections.push(mapPlaylistCollection(r));
+    }
+    if (artistsRes.status === "fulfilled") {
+      for (const r of artistsRes.value?.results ?? []) collections.push(mapArtistCollection(r));
+    }
+    return { tracks, collections };
+  },
+
+  /** Lean same-artist pool for autoplay: top songs pages only (no album shelves). */
+  artistTracks: async (id: string, pages = 7): Promise<Track[]> => {
+    const aid = String(id).trim();
+    if (!aid) return [];
+    const settled = await Promise.allSettled(
+      Array.from({ length: pages }, (_, p) =>
+        fetchJson(apiUrl("artist.getArtistMoreSong", { artistId: aid, page: p })),
+      ),
+    );
+    const seen = new Set<string>();
+    const out: Track[] = [];
+    for (const res of settled) {
+      if (res.status !== "fulfilled") continue;
+      for (const s of res.value?.topSongs?.songs ?? []) {
+        if (seen.has(s.id)) continue;
+        const ids = primaryArtistIds(s);
+        // Primary-artist match only — the "same artist" signal should not be
+        // diluted by featured appearances. Accept when the payload carries no
+        // ids at all (the endpoint is already scoped to this artist).
+        if (ids.length && !ids.includes(aid)) continue;
+        seen.add(s.id);
+        out.push(toTrack(s));
+      }
+    }
+    return out;
+  },
+
+  chartTracks: async (language: string, limit = 18): Promise<Track[]> => {
+    const mods: any = await fetchJson(
+      apiUrl("content.getBrowseModules", { language: language.toLowerCase() })
+    );
+    const ids: string[] = [];
+    for (const t of mods?.new_trending ?? []) {
+      const id = t?.details?.listid;
+      if (id) ids.push(String(id));
+    }
+    for (const c of mods?.charts ?? []) {
+      if (c?.type === "playlist" && c?.id != null) ids.push(String(c.id));
+    }
+    for (const p of mods?.top_playlists ?? []) {
+      if (p?.listid) ids.push(String(p.listid));
+    }
+    const out: Track[] = [];
+    const seen = new Set<string>();
+    for (const id of ids.slice(0, 3)) {
+      try {
+        const pl = await jiosaavn.collection(`playlist:${id}`);
+        for (const t of pl.tracks ?? []) {
+          const k = `${normKey(t.title)}|${t.duration}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          out.push(t);
+          if (out.length >= limit) return out;
+        }
+      } catch {
+        /* skip broken playlist */
+      }
+    }
+    return out;
+  },
+
+  collection: async (id: string): Promise<CollectionDetail> => {
+    if (id.startsWith("album:")) {
+      const aid = id.slice("album:".length);
+      const data = await fetchJson(apiUrl("content.getAlbumDetails", { albumid: aid }));
+      const songs: JioSong[] = data?.songs ?? [];
+      return {
+        id: `jiosaavn:album:${data?.albumid ?? aid}`,
+        source: "jiosaavn",
+        kind: "album",
+        title: decode(data?.title ?? data?.name ?? "Album"),
+        subtitle: data?.primary_artists ? decode(data.primary_artists) : undefined,
+        artwork: art(data?.image),
+        tracks: songs.map(toTrack),
+        trackCount: songs.length,
+        description: undefined,
+      };
+    }
+    if (id.startsWith("playlist:")) {
+      const lid = id.slice("playlist:".length);
+      const data = await fetchJson(apiUrl("playlist.getDetails", { listid: lid }));
+      const songs: JioSong[] = data?.songs ?? [];
+      return {
+        id: `jiosaavn:playlist:${data?.listid ?? lid}`,
+        source: "jiosaavn",
+        kind: "playlist",
+        title: decode(data?.listname ?? "Playlist"),
+        subtitle: data?.firstname ? `${data.firstname}` : undefined,
+        artwork: art(data?.image),
+        tracks: songs.map(toTrack),
+        trackCount: songs.length,
+      };
+    }
+    if (id.startsWith("artist:")) {
+      const aid = id.slice("artist:".length);
+      const [detail, pages, albumPages] = await Promise.allSettled([
+        fetchJson(apiUrl("artist.getArtistPageDetails", { artistId: aid })),
+        Promise.allSettled([0, 1, 2, 3, 4].map((p) => fetchJson(apiUrl("artist.getArtistMoreSong", { artistId: aid, page: p })))),
+        Promise.allSettled(
+          // getArtistMoreAlbum returns HTTP 500 without web6dot0 params; rows carry `id` (not `albumid`) and more_info.song_count.
+          [0, 1, 2, 3, 4, 5, 6, 7, 8].map((p) =>
+            fetchJson(apiUrl("artist.getArtistMoreAlbum", { artistId: aid, page: p, ctx: "web6dot0", api_version: 4 })),
+          ),
+        ),
+      ]);
+      const data = detail.status === "fulfilled" ? detail.value : {};
+      const pageRes = pages.status === "fulfilled" ? pages.value : [];
+      const albumPageRes = albumPages.status === "fulfilled" ? albumPages.value : [];
+      const seenSongs = new Set<string>();
+      const songs: JioSong[] = [];
+      for (const res of pageRes) {
+        if (res.status !== "fulfilled") continue;
+        for (const s of res.value?.topSongs?.songs ?? []) {
+          if (seenSongs.has(s.id)) continue;
+          const ids = primaryArtistIds(s);
+          if (ids.length && !ids.includes(aid)) continue;
+          seenSongs.add(s.id);
+          songs.push(s);
+        }
+      }
+      if (!songs.length) for (const s of data?.topSongs?.songs ?? []) songs.push(s);
+
+      const albums: Collection[] = [];
+      const byAlbumId = new Set<string>();
+      const pushAlbum = (a: any) => {
+        const key = a?.albumid ?? a?.id;
+        if (!key || byAlbumId.has(key)) return;
+        const primaries = (a.more_info?.artistMap?.primary_artists ?? []).map((x: any) => String(x?.id ?? ""));
+        const hashLead = String((a.artistHash?.music ?? [])[0]?.[1] ?? "") === aid;
+        const isLead = primaries.length ? primaries.includes(aid) : hashLead;
+        if (!isLead) return;
+        byAlbumId.add(key);
+        albums.push({
+          id: `jiosaavn:album:${key}`,
+          source: "jiosaavn",
+          kind: "album",
+          title: decode(a.title ?? a.album),
+          subtitle: a.year ? `${a.year}` : undefined,
+          artwork: art(a.image ?? a.imageUrl),
+          trackCount: Number(a.more_info?.song_count ?? a.song_count ?? a.numSongs) || undefined,
+        });
+      };
+      for (const a of data?.topAlbums?.albums ?? []) pushAlbum(a);
+      for (const ap of albumPageRes) {
+        if (ap.status !== "fulfilled") continue;
+        for (const a of ap.value?.topAlbums?.albums ?? []) pushAlbum(a);
+      }
+
+      const splitBy = 7;
+      const eps: Collection[] = [];
+      const singles: Collection[] = [];
+      const full: Collection[] = [];
+      for (const c of albums) {
+        const n = c.trackCount ?? 99;
+        if (n <= 2) singles.push(c);
+        else if (n < splitBy) eps.push(c);
+        else full.push(c);
+      }
+      full.sort((x, y) => (parseInt(y.subtitle ?? "0") || 0) - (parseInt(x.subtitle ?? "0") || 0));
+      eps.sort((x, y) => (parseInt(y.subtitle ?? "0") || 0) - (parseInt(x.subtitle ?? "0") || 0));
+      singles.sort((x, y) => (parseInt(y.subtitle ?? "0") || 0) - (parseInt(x.subtitle ?? "0") || 0));
+
+      return {
+        id: `jiosaavn:artist:${aid}`,
+        source: "jiosaavn",
+        kind: "artist",
+        title: decode(data?.name ?? "Artist"),
+        subtitle: data?.subtitle ? decode(data.subtitle) : undefined,
+        artwork: art(data?.image),
+        tracks: songs.map(toTrack),
+        albums: full,
+        eps,
+        singles,
+        meta: {
+          followers: Number(data?.follower_count) || undefined,
+          language: data?.dominantLanguage ? decode(data.dominantLanguage) : undefined,
+          verified: !!data?.isVerified,
+        },
+        trackCount: songs.length,
+      };
+    }
+    throw new Error("unknown_collection");
+  },
+
+  home: async (): Promise<{ sections: { id: string; title: string; tracks: Track[] }[]; playlists: Collection[]; languagePlaylists: Record<string, Collection[]>; localCount: number }> => {
+    const [hiMods, enMods, teMods, taMods] = await Promise.allSettled([
+      fetchJson(apiUrl("content.getBrowseModules", { language: "hindi" })),
+      fetchJson(apiUrl("content.getBrowseModules", { language: "english" })),
+      fetchJson(apiUrl("content.getBrowseModules", { language: "telugu" })),
+      fetchJson(apiUrl("content.getBrowseModules", { language: "tamil" })),
+    ]);
+    const hi = hiMods.status === "fulfilled" ? hiMods.value : {};
+    const en = enMods.status === "fulfilled" ? enMods.value : {};
+    const te = teMods.status === "fulfilled" ? teMods.value : {};
+    const ta = taMods.status === "fulfilled" ? taMods.value : {};
+
+    const collections: Collection[] = [];
+    const seen = new Set<string>();
+    const add = (c: Collection) => {
+      if (seen.has(c.id)) return;
+      seen.add(c.id);
+      collections.push(c);
+    };
+
+    const languagePlaylists: Record<string, Collection[]> = {};
+    for (const lang of ["English", "Hindi", "Telugu", "Tamil"]) {
+      try {
+        const res = await fetchJson(apiUrl("search.getPlaylistResults", { q: `${lang} hits`, p: 1, n: 12, ctx: "web6dot0", api_version: 4 }));
+        languagePlaylists[lang] = (res?.results ?? []).map(mapPlaylistCollection).slice(0, 12);
+      } catch {
+        languagePlaylists[lang] = [];
+      }
+    }
+
+    for (const mods of [hi, en, te, ta]) {
+      for (const p of mods?.top_playlists ?? []) add(mapPlaylistCollection(p));
+      for (const t of mods?.new_trending ?? []) {
+        if (t?.details) add(mapPlaylistCollection({ ...t.details, count: t.details.song_count }));
+      }
+      for (const c of mods?.charts ?? []) {
+        if (c?.type === "playlist") add(mapPlaylistCollection({ listid: c.id, listname: c.title, image: c.image, firstname: c.more_info?.firstname, count: undefined }));
+      }
+      for (const a of mods?.new_albums ?? []) add(mapAlbumCollection(a));
+    }
+
+    const sections: { id: string; title: string; tracks: Track[] }[] = [];
+
+    async function loadPlaylistTracks(listId: string | undefined, limit = 24): Promise<Track[]> {
+      if (!listId) return [];
+      try {
+        const pl = await jiosaavn.collection(`playlist:${listId}`);
+        return (pl.tracks ?? []).slice(0, limit);
+      } catch {
+        return [];
+      }
+    }
+
+    const hiChartId = hi?.charts?.[0]?.id ?? hi?.new_trending?.[0]?.details?.listid ?? hi?.top_playlists?.[0]?.listid;
+    const enChartId = en?.charts?.[0]?.id ?? en?.new_trending?.[0]?.details?.listid ?? en?.top_playlists?.[0]?.listid;
+    const hiTrendingId = hi?.new_trending?.[0]?.details?.listid ?? hi?.charts?.[1]?.id;
+    const enTrendingId = en?.new_trending?.[0]?.details?.listid ?? en?.charts?.[1]?.id;
+
+    const [hiTracks, enTracks, hiNewTracks] = await Promise.all([
+      loadPlaylistTracks(hiChartId),
+      loadPlaylistTracks(enChartId),
+      loadPlaylistTracks(hiTrendingId),
+    ]);
+
+    if (hiTracks.length) sections.push({ id: "trending-hi", title: "Trending in Hindi", tracks: hiTracks });
+    if (enTracks.length) sections.push({ id: "trending-en", title: "Trending in English", tracks: enTracks });
+    if (hiNewTracks.length && hiNewTracks[0]?.id !== hiTracks[0]?.id)
+      sections.push({ id: "new-hi", title: "New & Noteworthy", tracks: hiNewTracks });
+
+    return { sections, playlists: collections.slice(0, 48), languagePlaylists, localCount: 0 };
+  },
+};

@@ -1,0 +1,571 @@
+import Fastify from "fastify";
+import fastifyStatic from "@fastify/static";
+import fastifyWebsocket from "@fastify/websocket";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { extname, join } from "node:path";
+import { Readable } from "node:stream";
+import type { Track } from "../shared/types.ts";
+import { jiosaavn } from "./jiosaavn.ts";
+import { deezerRelatedArtists, resolveJioSaavnArtistId } from "./similar.ts";
+import { lastfmSimilarArtists } from "./lastfm.ts";
+import { favorites, history, playlists } from "./db.ts";
+import { lyricsFor } from "./lyrics.ts";
+import { detectLanguage } from "./langdetect.ts";
+
+const PORT = Number(process.env.PORT ?? 8787);
+const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
+
+await app.register(fastifyWebsocket);
+
+/**
+ * Same-song match across re-uploads: exact, one is a whole-word prefix of the
+ * other ("naam lofi flip" → "naam"), or the shorter normalized title is a
+ * prefix of the longer (≥5 chars). Word-prefix matching lets 4-letter seeds
+ * like "Naam" dedupe their re-uploads. Keep in sync with src/lib/store.ts.
+ */
+const sameSong = (a: string, b: string): boolean => {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aw = a.split(" ").filter(Boolean);
+  const bw = b.split(" ").filter(Boolean);
+  if (!aw.length || !bw.length) return false;
+  const [short, long] = aw.length <= bw.length ? [aw, bw] : [bw, aw];
+  if (short.every((w, i) => long[i] === w)) return true; // word-boundary prefix
+  const sa = short.join(" ");
+  const la = long.join(" ");
+  return sa.length >= 5 && la.startsWith(sa);
+};
+
+/** Deduplicate a track list by normalized title, keeping first occurrence. */
+const dedupeTitles = (tracks: Track[]) => {
+  const seen = new Set<string>();
+  const out: Track[] = [];
+  for (const t of tracks) {
+    const k = normTitle(t.title);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
+};
+
+const normTitle = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, " ")
+    .replace(/feat(\.|uring)?.*$/i, " ")
+    .replace(/ft\..*$/i, " ")
+    .replace(/\b(official|music|video|audio|lyric(al)?s?|remaster(ed)?|slowed|reverb|hd|4k)\b/g, " ")
+    .replace(/\b(lofi|flip|remix|mix|version|edit|cover|unplugged|karaoke|teaser|trailer|mashup|instrumental)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Mood steering: map a seed's words onto a small set of macro-moods.
+ * Words are matched exactly; unknown seeds yield undefined (honest "don't know").
+ * Mood searches run against the catalog ("hindi sad songs", "english party songs").
+ */
+const MOOD_TOKENS: Record<string, string[]> = {
+  romantic: ["love", "pyar", "ishq", "ishqe", "mohabbat", "prem", "dil"],
+  sad: ["sad", "broken", "tears", "tear", "pain", "hurt", "lonely", "alone", "dard", "toota"],
+  chill: ["rain", "rainy", "monsoon", "barish", "night", "midnight", "lofi", "chill", "calm", "relax", "cozy", "cloud", "acoustic", "unplugged", "sleep", "dream"],
+  party: ["party", "dance", "anthem", "remix", "bhangra", "beat", "bass", "club", "edm", "electronic", "trap", "bottle", "beer", "wild", "banger", "alcohol", "whiskey"],
+  rap: ["rap", "rapper", "bars", "cypher", "gully", "gang", "thug", "freestyle", "hustle", "diss", "squad"],
+};
+const MOOD_SEARCH: Record<string, string> = {
+  romantic: "love songs",
+  sad: "sad songs",
+  chill: "chill lofi songs",
+  party: "party songs",
+  rap: "rap songs",
+};
+
+/** Best-effort mood bucket for a seed song; undefined when unclear. */
+const detectMood = (title: string, artist: string): string | undefined => {
+  const text = `${title} ${artist}`.toLowerCase();
+  const tokens = text.split(/[^a-z]+/).filter(Boolean);
+  const score: Record<string, number> = {};
+  for (const t of tokens) {
+    for (const [bucket, words] of Object.entries(MOOD_TOKENS)) {
+      if (words.includes(t)) score[bucket] = (score[bucket] ?? 0) + 1;
+    }
+  }
+  const ranked = Object.entries(score).sort((a, b) => b[1] - a[1]);
+  return ranked.length && ranked[0][1] > 0 ? ranked[0][0] : undefined;
+};
+
+/** Same-language-family filter: hindi≈punjabi (Hindustani umbrella), everything else strict. */
+const LANG_GROUP: Record<string, string[]> = {
+  hindi: ["hindi", "punjabi"],
+  punjabi: ["punjabi", "hindi"],
+};
+const strictLang = (lang: string | undefined) => (t: Track) =>
+  !lang || !t.language ||
+  t.language === lang ||
+  (LANG_GROUP[t.language]?.includes(lang) ?? false) ||
+  (LANG_GROUP[lang]?.includes(t.language) ?? false);
+
+/** Language/mood-matched filler (mood lexicon) — only used when a mood signal exists. */
+const getFiller = async (
+  lang: string | undefined,
+  mood: string | undefined,
+  nt: string
+): Promise<Track[]> => {
+  const search = (q: string) =>
+    jiosaavn.search(q).then((r) => r.tracks ?? []).catch(() => [] as Track[]);
+  if (!mood) return []; // unclear seed → artist catalog + album only (no random sprays)
+  const isLatinLang = lang && (lang === "hindi" || lang === "punjabi" || lang === "telugu" || lang === "tamil");
+  const prefix = isLatinLang ? `${lang} ` : lang === "english" ? "english " : "";
+  const query = `${prefix}${MOOD_SEARCH[mood]}`.trim();
+  const tracks = dedupeTitles(await search(query));
+  return tracks.filter((t) => {
+    if (!strictLang(lang)(t)) return false;
+    const k = normTitle(t.title);
+    return !k || !nt || (k !== nt && !sameSong(k, nt));
+  });
+};
+
+const parseList = (s: string | undefined) =>
+  (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+
+/** Best-effort mood for a seed, voting across its own song title + the titles of
+ * its catalog/album tracks (e.g. "64 Bars" pins the rap scene). */
+const detectMoodMulti = (texts: string[]): string | undefined =>
+  detectMood(texts.filter(Boolean).join(" "), "");
+
+app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; artistIds?: string; language?: string; album?: string } }>("/api/related", async (req) => {
+  const title = (req.query.title ?? "").trim();
+  const artist = (req.query.artist ?? "").trim();
+  const artistIds = parseList(req.query.artistIds ?? req.query.artistId).slice(0, 4);
+  const langParam = (req.query.language ?? "").trim().toLowerCase();
+  const album = (req.query.album ?? "").trim();
+  const nt = title ? normTitle(title) : "";
+  const lang = langParam || detectLanguage(title, artist);
+  const isArtistKnown = artist.length > 0 && artist.toLowerCase() !== "unknown artist";
+  const seedNames = artist.split(",").map((n) => n.trim()).filter(Boolean);
+  const seedNameSet = new Set(seedNames.map((n) => n.toLowerCase()));
+  const artistIdSet = new Set(artistIds);
+  const sameLang = strictLang(lang);
+  const notSeedSong = (t: Track) => {
+    const k = normTitle(t.title);
+    return !k || !nt || (k !== nt && !sameSong(k, nt));
+  };
+  const clean = (list: Track[]) => dedupeTitles(list.filter(sameLang).filter(notSeedSong));
+
+  /* ---- Similar-artist union (Deezer "radio" graph + Last.fm artist.getsimilar),
+          computed in round 1 — needs no round-1 data. Last.fm match scales 0.45→82 … 1.0→90;
+          Deezer hits land flat at 80. Either degrades silently to []. ---- */
+  const nameKey = (s: string) => s.trim().toLowerCase();
+  const similarPromise: Promise<{ name: string; bonus: number }[]> = isArtistKnown
+    ? Promise.all([
+        Promise.all(seedNames.slice(0, 2).map((n) => deezerRelatedArtists(n, 6))),
+        Promise.all(seedNames.slice(0, 2).map((n) => lastfmSimilarArtists(n, 7))),
+      ]).then(([deezerLists, lastfmLists]) => {
+        const out = new Map<string, { name: string; bonus: number }>();
+        for (const name of deezerLists.flat()) {
+          const k = nameKey(name);
+          if (seedNameSet.has(k) || out.has(k)) continue;
+          out.set(k, { name, bonus: 80 });
+        }
+        for (const { name, match } of lastfmLists.flat()) {
+          const k = nameKey(name);
+          if (seedNameSet.has(k)) continue;
+          const bonus = Math.round(75 + 15 * match);
+          const prev = out.get(k);
+          if (!prev || prev.bonus < bonus) out.set(k, { name, bonus });
+        }
+        return [...out.values()].slice(0, 8);
+      })
+    : Promise.resolve([]);
+
+  /* ---- Round 1 (parallel): artist catalogs (multi-artist seeds fan out),
+          artist-name search, seed album, similar-artist names ---- */
+  const [catalogLists, artistRes, albumDetail, similarEntries] = await Promise.all([
+    Promise.all(
+      isArtistKnown && artistIds.length
+        ? artistIds.map((id) => jiosaavn.artistTracks(id, 4).catch(() => [] as Track[]))
+        : [Promise.resolve([] as Track[])],
+    ),
+    isArtistKnown
+      ? jiosaavn.search(artist).catch(() => ({ tracks: [] as Track[], collections: [] }))
+      : Promise.resolve({ tracks: [] as Track[], collections: [] }),
+    album
+      ? jiosaavn.collection(`album:${album}`).catch(() => null)
+      : Promise.resolve(null),
+    similarPromise,
+  ]);
+  const catalogTracks = clean(catalogLists.flat());
+  const artistTracks = clean(artistRes.tracks ?? []);
+  const albumTracks = clean(albumDetail?.tracks ?? []);
+
+  /* ---- Collaborator discovery (two-hop, zero extra requests):
+          count which OTHER names keep appearing alongside the seed's names
+          across its own catalog/album/search hits. Frequent co-appearance
+          beats 'viral' as a similarity signal. ---- */
+  const collab = new Map<string, { name: string; id?: string; count: number }>();
+  const bumpCollab = (t: Track) => {
+    for (const a of t.artists ?? []) {
+      if (!a?.id || !a?.name) continue;
+      const key = a.name.trim().toLowerCase();
+      if (!key || artistIdSet.has(a.id) || seedNameSet.has(key)) continue;
+      if (key === "various artists" || key === "unknown artist") continue;
+      const cur = collab.get(key) ?? { name: a.name, id: a.id, count: 0 };
+      cur.count += 1;
+      collab.set(key, cur);
+    }
+  };
+  for (const t of [...catalogTracks, ...albumTracks, ...artistTracks]) bumpCollab(t);
+  const collaborators = [...collab.values()]
+    .filter((c) => c.count >= 2)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 2);
+
+  /* ---- Mood vote across the seed + its own catalog/album titles ---- */
+  const mood =
+    detectMoodMulti([title, ...catalogTracks.slice(0, 16).map((t) => t.title), ...albumTracks.slice(0, 16).map((t) => t.title)]) ??
+    undefined;
+
+  /* ---- Round 2 (parallel): collaborator catalogs, mood filler, language trending,
+          resolve similar-artist names → JioSaavn artistIds → their catalogs ---- */
+  const [collabLists, moodTracks, rawFallback, similarResolved] = await Promise.all([
+    Promise.all(collaborators.map((c) => jiosaavn.artistTracks(c.id!, 2).catch(() => [] as Track[]))),
+    getFiller(lang, mood, nt),
+    jiosaavn
+      .search(
+        lang === "hindi" || lang === "punjabi" ? "viral hindi songs"
+        : lang === "telugu" ? "viral telugu songs"
+        : lang === "tamil" ? "viral tamil songs"
+        : lang === "english" ? "top english pop hits"
+        : lang ? `viral ${lang} songs`
+        : "top english pop hits",
+      )
+      .catch(() => ({ tracks: [] as Track[], collections: [] })),
+    Promise.all(
+      similarEntries.map(async ({ name, bonus }) => ({
+        bonus,
+        id: await resolveJioSaavnArtistId(name, (q) => jiosaavn.search(q)),
+      })),
+    ),
+  ]);
+  const similarLists = await Promise.all(
+    similarResolved.map(({ id }) =>
+      id ? jiosaavn.artistTracks(id, 2).catch(() => [] as Track[]) : Promise.resolve([] as Track[]),
+    ),
+  );
+  const similarBonus = new Map<string, number>();
+  for (const { id, bonus } of similarResolved) if (id) similarBonus.set(id, bonus);
+  const collabTracks = clean(collabLists.flat());
+  const similarArtistTracks = clean(similarLists.flat());
+  const fallbackTracks = clean(rawFallback.tracks ?? []);
+
+  /**
+   * AutoQueue scoring — every candidate from every pool is ranked against the
+   * seed. Higher wins. Weights:
+   *   same artist: exact credited-id on any seed member   100
+   *   seed artist name as primary artist                    85
+   *   similar artist (Last.fm match-scaled 82–90 > Deezer 80) via JioSaavn id
+   *   frequent collaborator (co-appearance ≥2) primary      75
+   *   seed artist featured / collaborator featured          60 / 55
+   *   same album (exact album id)                           55
+   *   same language (exact > Hindustani family)            40 / 25
+   *   same mood bucket (title lexicon, multi-title vote)    30
+   */
+  const collabNameSet = new Set(collaborators.map((c) => c.name.trim().toLowerCase()));
+  const primaryNames = (t: Track) =>
+    (t.artists?.length ? t.artists.map((a) => a.name) : (t.artist ?? "").split(",").map((x) => x.trim()))
+      .map((n) => n.toLowerCase().trim())
+      .filter(Boolean);
+  const allNames = (t: Track) =>
+    [...new Set([...primaryNames(t), ...(t.artists?.map((a) => a.name.toLowerCase().trim()) ?? [])])];
+  const scoreOf = (t: Track): number => {
+    let score = 0;
+    const prim = primaryNames(t);
+    const all = allNames(t);
+    if (t.artistId && artistIdSet.has(t.artistId)) score += 100;
+    else if (prim.some((n) => seedNameSet.has(n))) score += 85;
+    else if (t.artistId && similarBonus.has(t.artistId)) score += similarBonus.get(t.artistId)!;
+    else if (prim.some((n) => collabNameSet.has(n))) score += 75;
+    else if (all.some((n) => seedNameSet.has(n))) score += 60;
+    else if (all.some((n) => collabNameSet.has(n))) score += 55;
+    if (album && t.collectionId === `jiosaavn:album:${album}`) score += 55;
+    if (t.language) {
+      if (lang && t.language === lang) score += 40;
+      else if (
+        lang &&
+        ((LANG_GROUP[lang]?.includes(t.language) ?? false) || (LANG_GROUP[t.language]?.includes(lang) ?? false))
+      )
+        score += 25;
+    } else if (!lang) score += 10;
+    if (mood && detectMood(t.title, t.artist ?? "") === mood) score += 30;
+    return score;
+  };
+
+  // Merge all pools, dedupe cross-pool duplicates (pools are listed best-first), then rank by score (stable sort).
+  const merged: Track[] = [];
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+  for (const t of [...catalogTracks, ...artistTracks, ...similarArtistTracks, ...collabTracks, ...albumTracks, ...moodTracks, ...fallbackTracks]) {
+    if (seenIds.has(t.id)) continue;
+    const k = normTitle(t.title);
+    if (k && seenTitles.has(k)) continue;
+    if (k) seenTitles.add(k);
+    seenIds.add(t.id);
+    merged.push(t);
+  }
+  merged.sort((a, b) => scoreOf(b) - scoreOf(a));
+  // Diversity pass: no single artist may own the response — cap each primary
+  // artist at 4 slots, then refill. Keeps the same-artist weight (they still
+  // lead) while leaving room for album/mood/language variety.
+  const DIVERSITY_CAP = 4;
+  const diversified: Track[] = [];
+  const primaryKey = (t: Track) => (t.artist ?? "").split(",")[0].trim().toLowerCase();
+  const artistCount = new Map<string, number>();
+  for (const t of merged) {
+    if (diversified.length >= 24) break;
+    const key = primaryKey(t);
+    const c = artistCount.get(key) ?? 0;
+    if (c >= DIVERSITY_CAP) continue;
+    diversified.push(t);
+    artistCount.set(key, c + 1);
+  }
+  if (diversified.length < 24) {
+    const kept = new Set(diversified.map((t) => t.id));
+    for (const t of merged) {
+      if (diversified.length >= 24) break;
+      if (kept.has(t.id)) continue;
+      diversified.push(t);
+      kept.add(t.id);
+    }
+  }
+  return { tracks: diversified };
+});
+
+type Id = { id: string };
+
+/** Resolve any track id to full metadata. */
+async function resolveTrack(id: string): Promise<Track> {
+  if (id.startsWith("jiosaavn:")) return jiosaavn.track(id.slice("jiosaavn:".length));
+  throw Object.assign(new Error("track not found"), { statusCode: 404 });
+}
+
+app.get("/api/health", async () => ({
+  ok: true,
+  musicDir: "",
+  sources: ["jiosaavn"],
+}));
+
+app.get("/api/home", async () => {
+  try {
+    return await jiosaavn.home();
+  } catch {
+    return { sections: [], playlists: [], localCount: 0 };
+  }
+});
+
+app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
+  const q = (req.query.q ?? "").trim();
+  if (!q) return { tracks: [], collections: [] };
+  try {
+    return await jiosaavn.search(q);
+  } catch {
+    return { tracks: [], collections: [] };
+  }
+});
+
+app.get<{ Params: Id }>("/api/tracks/:id", async (req, reply) => {
+  try {
+    return await resolveTrack(req.params.id);
+  } catch {
+    return reply.code(404).send({ error: "not_found" });
+  }
+});
+
+app.get<{ Params: { id: string } }>("/api/collections/:id", async (req, reply) => {
+  const id = req.params.id;
+  try {
+    if (id.startsWith("jiosaavn:")) return await jiosaavn.collection(id.slice("jiosaavn:".length));
+    return reply.code(404).send({ error: "not_found" });
+  } catch (err) {
+    return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
+  }
+});
+
+/** Streaming proxy: gives us Range support, CORS and a stable URL to cache. */
+app.get<{ Params: Id }>("/api/stream/:id", async (req, reply) => {
+  const id = req.params.id;
+  const range = req.headers.range;
+
+  if (!id.startsWith("jiosaavn:")) return reply.code(400).send({ error: "unknown_source" });
+  try {
+    const upstreamUrl = await jiosaavn.streamUrl(id.slice("jiosaavn:".length));
+    const upstream = await fetch(upstreamUrl, {
+      headers: range ? { range } : {},
+      redirect: "follow",
+    });
+    if (!upstream.ok && upstream.status !== 206) {
+      return reply.code(upstream.status).send({ error: "upstream_failed" });
+    }
+    reply.code(upstream.status);
+    for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"]) {
+      const v = upstream.headers.get(h);
+      if (v) reply.header(h, v);
+    }
+    reply.header("cache-control", "public, max-age=86400");
+    return reply.send(Readable.fromWeb(upstream.body as never));
+  } catch (err) {
+    return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
+  }
+});
+
+app.get<{ Querystring: { artist?: string; title?: string; album?: string; duration?: string; id?: string } }>(
+  "/api/lyrics",
+  async (req) => {
+    const { artist = "", title = "", album = "", duration = "", id = "" } = req.query;
+    if (!title) return { synced: null, plain: null, source: "none" };
+    const songId = id.startsWith("jiosaavn:") ? id.slice("jiosaavn:".length) : id;
+    return lyricsFor(artist, title, album, Number(duration) || 0, songId || undefined);
+  },
+);
+
+app.get("/api/favorites", async () => favorites.list());
+app.post<{ Body: { track: Track } }>("/api/favorites", async (req) => {
+  favorites.add(req.body.track);
+  return { ok: true };
+});
+app.delete<{ Params: Id }>("/api/favorites/:id", async (req) => {
+  favorites.remove(req.params.id);
+  return { ok: true };
+});
+
+app.get("/api/playlists", async () => playlists.list());
+app.post<{ Body: { name: string } }>("/api/playlists", async (req) => {
+  const id = crypto.randomUUID();
+  playlists.create(id, req.body.name?.trim() || "New playlist");
+  return playlists.get(id);
+});
+app.patch<{ Params: Id; Body: { name: string } }>("/api/playlists/:id", async (req) => {
+  playlists.rename(req.params.id, req.body.name);
+  return playlists.get(req.params.id);
+});
+app.delete<{ Params: Id }>("/api/playlists/:id", async (req) => {
+  playlists.remove(req.params.id);
+  return { ok: true };
+});
+app.post<{ Params: Id; Body: { track: Track } }>("/api/playlists/:id/tracks", async (req) => {
+  playlists.addTrack(req.params.id, req.body.track);
+  return playlists.get(req.params.id);
+});
+app.delete<{ Params: { id: string; trackId: string } }>(
+  "/api/playlists/:id/tracks/:trackId",
+  async (req) => {
+    playlists.removeTrack(req.params.id, req.params.trackId);
+    return playlists.get(req.params.id);
+  },
+);
+
+app.get("/api/history", async () => history.list(60));
+app.post<{ Body: { track: Track } }>("/api/history", async (req) => {
+  history.add(req.body.track);
+  return { ok: true };
+});
+
+/* ---------- Party rooms: shared playback over a websocket ---------- */
+
+type WsLike = {
+  readyState: number;
+  send(data: string): void;
+  on(event: string, cb: (data: any) => void): void;
+  close(): void;
+};
+
+interface Room {
+  host: WsLike | null;
+  clients: Set<WsLike>;
+  state: { track: Track | null; position: number; playing: boolean; at: number };
+  queue: Track[];
+}
+const rooms = new Map<string, Room>();
+
+app.get<{ Params: { code: string } }>(
+  "/ws/room/:code",
+  { websocket: true },
+  (socket, req) => {
+    const ws = ((socket as unknown as { socket?: WsLike }).socket ??
+      socket) as unknown as WsLike;
+    const code = req.params.code.toLowerCase();
+    let room = rooms.get(code);
+    if (!room) {
+      room = { host: null, clients: new Set(), state: { track: null, position: 0, playing: false, at: Date.now() }, queue: [] };
+      rooms.set(code, room);
+    }
+    const r = room;
+    const isHost = r.host === null;
+    if (isHost) r.host = ws;
+    r.clients.add(ws);
+
+    const send = (target: WsLike, msg: unknown) => {
+      if (target.readyState === 1) target.send(JSON.stringify(msg));
+    };
+
+    send(ws, { type: "hello", role: isHost ? "host" : "guest" });
+    send(ws, { type: "state", ...r.state });
+    send(ws, { type: "queue", tracks: r.queue });
+    for (const c of r.clients) send(c, { type: "presence", count: r.clients.size });
+
+    ws.on("message", (raw: Buffer) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      if (msg.type === "state") {
+        if (!isHost) return;
+        r.state = {
+          track: (msg.track as Track) ?? null,
+          position: Number(msg.position) || 0,
+          playing: Boolean(msg.playing),
+          at: Date.now(),
+        };
+        for (const c of r.clients) if (c !== ws) send(c, { type: "state", ...r.state });
+      } else if (msg.type === "queue") {
+        if (!isHost) return;
+        r.queue = (msg.tracks as Track[]) ?? [];
+        for (const c of r.clients) if (c !== ws) send(c, { type: "queue", tracks: r.queue });
+      } else if (msg.type === "react") {
+        for (const c of r.clients) send(c, { type: "react", emoji: msg.emoji, from: isHost ? "host" : "guest" });
+      }
+    });
+
+    ws.on("close", () => {
+      r.clients.delete(ws);
+      if (r.host === ws) {
+        r.host = null;
+        const next = r.clients.values().next().value as WsLike | undefined;
+        if (next) {
+          r.host = next;
+          send(next, { type: "hello", role: "host" });
+        }
+      }
+      for (const c of r.clients) send(c, { type: "presence", count: r.clients.size });
+      if (r.clients.size === 0) rooms.delete(code);
+    });
+  },
+);
+
+/* ---------- Static build (production) ---------- */
+
+const dist = join(process.cwd(), "dist");
+if (existsSync(dist)) {
+  await app.register(fastifyStatic, { root: dist });
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith("/api") || req.url.startsWith("/ws")) {
+      return reply.code(404).send({ error: "not_found" });
+    }
+    return reply.sendFile("index.html");
+  });
+}
+
+await app.listen({ port: PORT, host: "0.0.0.0" });
+console.log(`Dapple API on http://127.0.0.1:${PORT}`);

@@ -1,0 +1,65 @@
+import type {
+  Collection,
+  CollectionDetail,
+  Lyrics,
+  Playlist,
+  SearchResult,
+  Track,
+} from "../../shared/types";
+
+async function json<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
+  return (await res.json()) as T;
+}
+
+export const api = {
+  home: () =>
+    json<{ sections: { id: string; title: string; tracks: Track[] }[]; playlists: Collection[]; languagePlaylists?: Record<string, Collection[]>; localCount: number }>(
+      "/api/home",
+    ),
+  search: (q: string) => json<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`),
+  related: (t: Track) =>
+    json<{ tracks: Track[] }>(
+      `/api/related?title=${encodeURIComponent(t.title)}&artist=${encodeURIComponent(t.artist)}&artistIds=${encodeURIComponent(
+        (t.artists?.length ? t.artists.map((a) => a.id) : [t.artistId ?? ""]).filter(Boolean).join(","),
+      )}&language=${encodeURIComponent(t.language ?? "")}&album=${encodeURIComponent(t.collectionId?.startsWith("jiosaavn:album:") ? t.collectionId.split(":")[2] : "")}`,
+    ),
+  track: (id: string) => json<Track>(`/api/tracks/${encodeURIComponent(id)}`),
+  collection: (id: string) => json<CollectionDetail>(`/api/collections/${encodeURIComponent(id)}`),
+  lyrics: (t: Track) =>
+    json<Lyrics>(
+      `/api/lyrics?artist=${encodeURIComponent(t.artist)}&title=${encodeURIComponent(
+        t.title,
+      )}&album=${encodeURIComponent(t.album ?? "")}&duration=${t.duration}&id=${encodeURIComponent(t.id)}`,
+    ),
+
+  favorites: () => json<Track[]>("/api/favorites"),
+  addFavorite: (t: Track) => json<{ ok: true }>("/api/favorites", { method: "POST", body: JSON.stringify({ track: t }) }),
+  removeFavorite: (id: string) =>
+    json<{ ok: true }>(`/api/favorites/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  playlists: () => json<Playlist[]>("/api/playlists"),
+  createPlaylist: (name: string) =>
+    json<Playlist>("/api/playlists", { method: "POST", body: JSON.stringify({ name }) }),
+  deletePlaylist: (id: string) =>
+    json<{ ok: true }>(`/api/playlists/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  addToPlaylist: (id: string, t: Track) =>
+    json<Playlist>(`/api/playlists/${encodeURIComponent(id)}/tracks`, {
+      method: "POST",
+      body: JSON.stringify({ track: t }),
+    }),
+  removeFromPlaylist: (id: string, trackId: string) =>
+    json<Playlist>(
+      `/api/playlists/${encodeURIComponent(id)}/tracks/${encodeURIComponent(trackId)}`,
+      { method: "DELETE" },
+    ),
+
+  rescanLocal: () => json<{ count: number }>("/api/local/rescan", { method: "POST" }),
+  health: () => json<{ ok: boolean; musicDir: string; sources: string[] }>("/api/health"),
+};
+
+export const streamUrl = (id: string) => `/api/stream/${encodeURIComponent(id)}`;
