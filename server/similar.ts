@@ -19,6 +19,7 @@ export interface DeezerRelatedArtist { name: string; picture?: string }
 
 const TTL = 30 * 60_000;
 const cache = new Map<string, { at: number; artists: DeezerRelatedArtist[] }>();
+const picCache = new Map<string, { at: number; picture?: string }>();
 
 const dzFetch = async <T,>(url: string): Promise<T | null> => {
   try {
@@ -56,6 +57,24 @@ export async function deezerRelatedArtists(seedName: string, limit = 6): Promise
   }));
   cache.set(key, { at: Date.now(), artists });
   return artists.slice(0, limit);
+}
+
+/** Deezer artist picture for a name (exact name match preferred), or undefined. */
+export async function deezerArtistPicture(name: string): Promise<string | undefined> {
+  const key = name.trim().toLowerCase();
+  if (!key) return undefined;
+  const hit = picCache.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.picture;
+  const norm = key.replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  const res = await dzFetch<DeezerSearchResponse>(
+    `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`,
+  );
+  const artists = res?.data ?? [];
+  const exact = artists.find((a) => a.name.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim() === norm);
+  const chosen = exact ?? artists[0];
+  const picture = chosen?.picture_medium ?? chosen?.picture;
+  picCache.set(key, { at: Date.now(), picture });
+  return picture;
 }
 
 /** Resolve a Deezer-supplied artist name to a JioSaavn track's primary artistId (their catalog). */

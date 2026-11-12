@@ -6,7 +6,7 @@ import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import type { Collection, Track } from "../shared/types.ts";
 import { jiosaavn } from "./jiosaavn.ts";
-import { deezerRelatedArtists, resolveJioSaavnArtistId } from "./similar.ts";
+import { deezerRelatedArtists, deezerArtistPicture, resolveJioSaavnArtistId } from "./similar.ts";
 import { lastfmSimilarArtists } from "./lastfm.ts";
 import { favorites, history, playlists } from "./db.ts";
 import { lyricsFor } from "./lyrics.ts";
@@ -526,33 +526,28 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
       if (!k || k === seedKey || lastfm.has(k)) continue;
       lastfm.set(k, { name: n, score: Math.round(75 + 15 * match) });
     }
-    const images = new Map<string, string>();
-    for (const { name: n, picture } of deezerLists.flat()) {
-      const k = nameKey(n);
-      if (k && picture && !images.has(k)) images.set(k, picture);
-    }
-    const withImage = (items: { name: string; score: number }[]) =>
-      items.map(({ name, score }) => ({ name, score, image: images.get(nameKey(name)) }));
     // Last.fm similarity is far better for niche artists; only let Deezer
     // pad the list when Last.fm runs dry.
-    if (lastfm.size >= 6)
-      return withImage([...lastfm.values()].sort((a, b) => b.score - a.score)).slice(0, 12);
+    if (lastfm.size >= 6) return [...lastfm.values()].sort((a, b) => b.score - a.score).slice(0, 12);
     const out = new Map(lastfm);
     for (const { name: n } of deezerLists.flat()) {
       const k = nameKey(n);
       if (!k || k === seedKey || out.has(k)) continue;
       out.set(k, { name: n, score: 70 });
     }
-    return withImage([...out.values()].sort((a, b) => b.score - a.score)).slice(0, 12);
-  }).catch(() => [] as { name: string; score: number; image?: string }[]);
+    return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 12);
+  }).catch(() => [] as { name: string; score: number }[]);
 
-  const similar = await withTimeout(similarPromise, 4000, [] as { name: string; score: number; image?: string }[]);
+  const similar = await withTimeout(similarPromise, 4000, [] as { name: string; score: number }[]);
   if (!similar.length) return [];
 
   const resolved = await Promise.all(
-    similar.map(async ({ name: n, image }) => {
+    similar.map(async ({ name: n }) => {
       try {
-        const res = await withTimeout(jiosaavn.search(n), 3500, { tracks: [] as Track[], collections: [] } as any);
+        const [res, pic] = await Promise.all([
+          withTimeout(jiosaavn.search(n), 3500, { tracks: [] as Track[], collections: [] } as any),
+          deezerArtistPicture(n),
+        ]);
         const normA = (s: string) =>
           String(s ?? "")
             .toLowerCase()
@@ -567,11 +562,11 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
             const t = normA(c.title);
             return t.length > 0 && (t.includes(wanted) || wanted.includes(t));
           });
-        if (hit && hit.id !== seedId) return { ...(hit as Collection), artwork: image ?? (hit as Collection).artwork };
+        if (hit && hit.id !== seedId) return { ...(hit as Collection), artwork: pic ?? (hit as Collection).artwork };
         // fallback: try resolve to id then minimal collection
         const id = await resolveJioSaavnArtistId(n, (q) => jiosaavn.search(q));
         if (!id || `jiosaavn:artist:${id}` === seedId) return null;
-        return { id: `jiosaavn:artist:${id}`, source: "jiosaavn", kind: "artist", title: n, artwork: image } as Collection;
+        return { id: `jiosaavn:artist:${id}`, source: "jiosaavn", kind: "artist", title: n, artwork: pic } as Collection;
       } catch {
         return null;
       }
@@ -606,6 +601,34 @@ app.get<{ Params: { id: string } }>("/api/collections/:id", async (req, reply) =
     return reply.code(404).send({ error: "not_found" });
   } catch (err) {
     return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
+  }
+});
+
+/** Image proxy: routes upstream artwork (JioSaavn CDN etc.) through our own origin so
+ *  user-facing URLs stay on the Dapple host instead of exposing third-party CDNs. */
+app.get<{ Querystring: { url?: string } }>("/api/art", async (req, reply) => {
+  const u = req.query?.url;
+  if (typeof u !== "string" || !u) return reply.code(400).send({ error: "bad_request" });
+  let target: URL;
+  try {
+    target = new URL(u);
+  } catch {
+    return reply.code(400).send({ error: "bad_request" });
+  }
+  if (target.protocol !== "http:" && target.protocol !== "https:") return reply.code(400).send({ error: "bad_request" });
+  try {
+    const upstream = await fetch(target.toString(), {
+      headers: { "user-agent": "Dapple/0.1", accept: "image/avif,image/webp,image/*,*/*" },
+      redirect: "follow",
+    });
+    if (!upstream.ok) return reply.code(upstream.status).send({ error: "upstream_failed" });
+    reply.status(upstream.status);
+    const ct = upstream.headers.get("content-type");
+    if (ct) reply.header("content-type", ct);
+    reply.header("cache-control", "public, max-age=86400");
+    return reply.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
   }
 });
 

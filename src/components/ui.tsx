@@ -60,11 +60,12 @@ export function Artwork({
   eager?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+  const resolvedSrc = src && /^https?:\/\//.test(src) ? `/api/art?url=${encodeURIComponent(src)}` : src;
   useEffect(() => setFailed(false), [src]);
   if (src && !failed) {
     return (
       <img
-        src={src}
+        src={resolvedSrc}
         alt={alt}
         loading={eager ? "eager" : "lazy"}
         decoding="async"
