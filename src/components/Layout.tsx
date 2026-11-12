@@ -15,7 +15,7 @@ import { NowPlaying } from "./NowPlaying";
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 const nav = [
-  { to: "/", label: "Discover", icon: Home },
+  { to: "/", label: "Home", icon: Home },
   { to: "/search", label: "Search", icon: Search },
   { to: "/library", label: "Library", icon: LibraryBig },
   { to: "/settings", label: "You", icon: CircleUserRound },
