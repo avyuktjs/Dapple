@@ -179,23 +179,18 @@ export default function CollectionPage() {
               <button
                 key={`disc-${c.id}`}
                 onClick={() => navigate(`/collection/album/${c.id.split(":").pop()}`)}
-                className="group w-[150px] shrink-0 text-left transition-transform duration-200 hover:-translate-y-1 md:w-[164px]"
+                className="group w-[150px] shrink-0 text-left md:w-[164px]"
               >
-                <div className="relative overflow-hidden rounded-xl">
+                <div className="relative aspect-square overflow-hidden rounded-xl bg-white/[0.03] ring-1 ring-white/10 transition-[transform,box-shadow,ring-color] duration-300 ease-out group-hover:-translate-y-1 group-hover:ring-white/20 group-hover:shadow-[0_12px_28px_-16px_rgba(0,0,0,0.85)]">
                   <Artwork
                     src={c.artwork}
                     alt={c.title}
-                    className="aspect-square w-full ring-1 ring-white/10 transition duration-500 ease-out group-hover:scale-[1.03]"
+                    className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.04]"
                     rounded="rounded-xl"
                   />
-                  <span className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
-                  <span className="pointer-events-none absolute inset-0 grid place-items-center">
-                    <span className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/35 text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
-                      <Play size={18} fill="currentColor" className="ml-0.5" />
-                    </span>
-                  </span>
+                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                 </div>
-                <p className="mt-2 truncate text-[12.5px] font-medium">{c.title}</p>
+                <p className="mt-2 truncate text-[12.5px] font-medium text-white/90 transition-colors duration-200 group-hover:text-white">{c.title}</p>
                 <p className="truncate text-[10.5px] text-mute">
                   {[c.subtitle, c.trackCount ? `${c.trackCount} songs` : null].filter(Boolean).join(" • ")}
                 </p>
@@ -217,23 +212,18 @@ export default function CollectionPage() {
               <button
                 key={`feat-${c.id}`}
                 onClick={() => navigate(`/collection/album/${c.id.split(":").pop()}`)}
-                className="group w-[150px] shrink-0 text-left transition-transform duration-200 hover:-translate-y-1 md:w-[164px]"
+                className="group w-[150px] shrink-0 text-left md:w-[164px]"
               >
-                <div className="relative overflow-hidden rounded-xl">
+                <div className="relative aspect-square overflow-hidden rounded-xl bg-white/[0.03] ring-1 ring-white/10 transition-[transform,box-shadow,ring-color] duration-300 ease-out group-hover:-translate-y-1 group-hover:ring-white/20 group-hover:shadow-[0_12px_28px_-16px_rgba(0,0,0,0.85)]">
                   <Artwork
                     src={c.artwork}
                     alt={c.title}
-                    className="aspect-square w-full ring-1 ring-white/10 transition duration-500 ease-out group-hover:scale-[1.03]"
+                    className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.04]"
                     rounded="rounded-xl"
                   />
-                  <span className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
-                  <span className="pointer-events-none absolute inset-0 grid place-items-center">
-                    <span className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/35 text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
-                      <Play size={18} fill="currentColor" className="ml-0.5" />
-                    </span>
-                  </span>
+                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                 </div>
-                <p className="mt-2 truncate text-[12.5px] font-medium">{c.title}</p>
+                <p className="mt-2 truncate text-[12.5px] font-medium text-white/90 transition-colors duration-200 group-hover:text-white">{c.title}</p>
                 <p className="truncate text-[10.5px] text-mute">
                   {[c.subtitle, c.trackCount ? `${c.trackCount} songs` : null].filter(Boolean).join(" • ")}
                 </p>
@@ -262,23 +252,18 @@ export default function CollectionPage() {
                 <button
                   key={`${shelf.title}-${c.id}`}
                   onClick={() => navigate(`/collection/album/${c.id.split(":").pop()}`)}
-                  className="group w-[150px] shrink-0 text-left transition-transform duration-200 hover:-translate-y-1 md:w-[164px]"
+                  className="group w-[150px] shrink-0 text-left md:w-[164px]"
                 >
-                  <div className="relative overflow-hidden rounded-xl">
+                  <div className="relative aspect-square overflow-hidden rounded-xl bg-white/[0.03] ring-1 ring-white/10 transition-[transform,box-shadow,ring-color] duration-300 ease-out group-hover:-translate-y-1 group-hover:ring-white/20 group-hover:shadow-[0_12px_28px_-16px_rgba(0,0,0,0.85)]">
                     <Artwork
                       src={c.artwork}
                       alt={c.title}
-                      className="aspect-square w-full ring-1 ring-white/10 transition duration-500 ease-out group-hover:scale-[1.03]"
+                      className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.04]"
                       rounded="rounded-xl"
                     />
-                    <span className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
-                    <span className="pointer-events-none absolute inset-0 grid place-items-center">
-                      <span className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/35 text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
-                        <Play size={18} fill="currentColor" className="ml-0.5" />
-                      </span>
-                    </span>
+                    <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                   </div>
-                  <p className="mt-2 truncate text-[12.5px] font-medium">{c.title}</p>
+                  <p className="mt-2 truncate text-[12.5px] font-medium text-white/90 transition-colors duration-200 group-hover:text-white">{c.title}</p>
                   <p className="truncate text-[10.5px] text-mute">
                     {[c.subtitle, c.trackCount ? `${c.trackCount} songs` : null].filter(Boolean).join(" • ")}
                   </p>
@@ -329,19 +314,19 @@ export default function CollectionPage() {
               <button
                 key={`fan-${c.id}`}
                 onClick={() => navigate(`/collection/artist/${c.id.split(":").pop()}`)}
-                className="group w-[140px] shrink-0 text-left sm:w-[150px]"
+                className="group w-[148px] shrink-0 text-left sm:w-[160px]"
               >
-                <div className="relative overflow-hidden rounded-full ring-1 ring-white/10 transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-hover:ring-white/25 group-hover:shadow-[0_18px_40px_-18px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.04)]">
+                <div className="relative aspect-square overflow-hidden rounded-2xl bg-white/[0.03] ring-1 ring-white/10 transition-[transform,box-shadow,ring-color] duration-300 ease-out group-hover:-translate-y-1 group-hover:ring-white/20 group-hover:shadow-[0_14px_30px_-18px_rgba(0,0,0,0.85)]">
                   <Artwork
                     src={c.artwork}
                     alt={c.title}
-                    className="aspect-square w-full transition duration-500 ease-out group-hover:scale-[1.08]"
-                    rounded="rounded-full"
+                    className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.05]"
+                    rounded="rounded-2xl"
                   />
-                  <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-t from-black/35 via-transparent to-white/0 opacity-0 transition duration-300 group-hover:opacity-100" />
+                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-black/0 to-transparent opacity-60 transition-opacity duration-300 group-hover:opacity-80" />
                 </div>
-                <p className="mt-2 truncate text-center text-[12.5px] font-medium text-white/90 transition-colors duration-300 group-hover:text-white">{c.title}</p>
-                <p className="truncate text-center text-[10.5px] text-mute transition-colors duration-300 group-hover:text-white/60">{c.subtitle ?? "Artist"}</p>
+                <p className="mt-2.5 truncate text-[13px] font-medium text-white/90 transition-colors duration-200 group-hover:text-white">{c.title}</p>
+                <p className="truncate text-[11px] text-mute">{c.subtitle ?? "Artist"}</p>
               </button>
             ))}
           </HScroller>
