@@ -544,8 +544,21 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
     similar.map(async ({ name: n }) => {
       try {
         const res = await withTimeout(jiosaavn.search(n), 3500, { tracks: [] as Track[], collections: [] } as any);
-        const artistCol = (res.collections ?? []).find((c: any) => c.kind === "artist");
-        if (artistCol && artistCol.id !== seedId) return artistCol as Collection;
+        const normA = (s: string) =>
+          String(s ?? "")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+        const wanted = normA(n);
+        const arts = (res.collections ?? []).filter((c: any) => c.kind === "artist");
+        const hit =
+          arts.find((c: any) => normA(c.title) === wanted) ??
+          arts.find((c: any) => {
+            const t = normA(c.title);
+            return t.length > 0 && (t.includes(wanted) || wanted.includes(t));
+          });
+        if (hit && hit.id !== seedId) return hit as Collection;
         // fallback: try resolve to id then minimal collection
         const id = await resolveJioSaavnArtistId(n, (q) => jiosaavn.search(q));
         if (!id || `jiosaavn:artist:${id}` === seedId) return null;

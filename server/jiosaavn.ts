@@ -538,7 +538,7 @@ export const jiosaavn = {
             .trim();
         const seedNorm = normName(seedName);
         const seen = new Set(byAlbumId);
-        for (const page of [1, 2]) {
+        for (const page of [1, 2, 3]) {
           try {
             const res = await fetchJson(apiUrl("search.getAlbumResults", { q: seedName, page, cc: "in", _d: 1 }));
             for (const a of res?.results ?? []) {
