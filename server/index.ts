@@ -5,7 +5,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import type { Collection, Track } from "../shared/types.ts";
-import { BASE, jiosaavn } from "./jiosaavn.ts";
+import { BASE, GEO_IP, jiosaavn } from "./jiosaavn.ts";
 import { deezerRelatedArtists, deezerArtistPicture, resolveJioSaavnArtistId } from "./similar.ts";
 import { lastfmSimilarArtists } from "./lastfm.ts";
 import { favorites, history, playlists } from "./db.ts";
@@ -639,7 +639,11 @@ app.get<{ Querystring: Record<string, string> }>("/api.php", async (req, reply) 
   const target = new URL(req.url, origin);
   try {
     const upstream = await fetch(target.toString(), {
-      headers: { "user-agent": "Dapple/0.1", accept: "application/json" },
+      headers: {
+        "user-agent": "Dapple/0.1",
+        accept: "application/json",
+        "x-forwarded-for": GEO_IP,
+      },
       redirect: "follow",
     });
     if (!upstream.ok) return reply.code(upstream.status).send({ error: "upstream_failed" });

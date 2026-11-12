@@ -5,6 +5,12 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 
 const BASE = process.env.JIOSAAVN_BASE || "https://www.jiosaavn.com/api.php";
 export { BASE };
+
+/** JioSaavn serves a reduced catalogue to datacenter / non-India egress.
+ *  It trusts the `x-forwarded-for` header when deciding the region, so sending an
+ *  Indian address keeps the full catalogue available from any host. This is
+ *  overrideable for self-hosting in a different region. */
+export const GEO_IP = process.env.JIOSAAVN_GEO_IP || "49.36.1.1";
 const KEY = "38346591";
 
 interface JioArtist { id: string; name: string; role?: string; image?: string; perma_url?: string; type?: string }
@@ -154,7 +160,11 @@ async function fetchJson(url: string): Promise<any> {
   const cached = fetchCache.get(url);
   if (cached && Date.now() - cached.at < FETCH_TTL) return cached.data;
   const res = await fetch(url, {
-    headers: { "user-agent": "Dapple/0.1", accept: "application/json" },
+    headers: {
+      "user-agent": "Dapple/0.1",
+      accept: "application/json",
+      "x-forwarded-for": GEO_IP,
+    },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`jiosaavn ${url}: ${res.status}`);
