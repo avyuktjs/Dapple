@@ -13,6 +13,16 @@
     <link rel="dns-prefetch" href="https://c.saavncdn.com" />
     <link rel="preconnect" href="https://cdn-images.dzcdn.net" />
     <link rel="dns-prefetch" href="https://cdn-images.dzcdn.net" />
+    <script>
+      // Start the home payload while the app bundle downloads. The client reuses
+      // this promise, so this replaces the request instead of duplicating it.
+      // Kept before the stylesheet so render-blocking CSS cannot delay it.
+      if (location.pathname === "/" && "fetch" in window) {
+        window.__dappleHome = fetch("/api/home").then(function (r) {
+          return r.ok ? r.json() : null;
+        }).catch(function () { return null; });
+      }
+    </script>
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Montserrat:wght@500;600;700;800&display=swap"
       rel="stylesheet"

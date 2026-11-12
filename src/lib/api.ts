@@ -9,6 +9,20 @@ import type {
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") ?? "";
 
+type HomeData = {
+  sections: { id: string; title: string; tracks: Track[] }[];
+  playlists: Collection[];
+  languagePlaylists?: Record<string, Collection[]>;
+  localCount: number;
+};
+
+declare global {
+  interface Window {
+    /** Home payload started from index.html so it overlaps the JS download. */
+    __dappleHome?: Promise<HomeData | null>;
+  }
+}
+
 function u(path: string) {
   return `${API_BASE}${path}`;
 }
@@ -23,10 +37,14 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  home: () =>
-    json<{ sections: { id: string; title: string; tracks: Track[] }[]; playlists: Collection[]; languagePlaylists?: Record<string, Collection[]>; localCount: number }>(
-      "/api/home",
-    ),
+  home: () => {
+    const pre = typeof window !== "undefined" && !API_BASE ? window.__dappleHome : undefined;
+    if (pre) {
+      window.__dappleHome = undefined;
+      return pre.then((data) => data ?? json<HomeData>("/api/home"));
+    }
+    return json<HomeData>("/api/home");
+  },
   search: (q: string) => json<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`),
   related: (t: Track) =>
     json<{ tracks: Track[] }>(
