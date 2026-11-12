@@ -17,7 +17,7 @@ npm run build && npm start        # http://localhost:8787 (single process, serve
 
 ## Why this exists
 
-`listenfree.in` is a Vite/React PWA that streams **JioSaavn**'s catalog through
+`listenfree.in` is a Vite/React PWA that streams a commercial catalog through
 its own proxy workers (`backend.listenfree.in/api`, `backend2…`,
 `music-api.albatross0071.workers.dev`) with no license — the `/dmca` page is the
 tell. That pipeline is the one thing Dapple does not reproduce.
@@ -39,7 +39,7 @@ Adding a source = one file in `server/` that returns the `Track`/`Collection`
 shapes from `shared/types.ts`, plus a `/api/stream/:id` branch. Jamendo, FMA,
 Jamendo, FMA and Internet Archive can be added through their licensed APIs.
 
-Autoplay (AutoQueue) works out of the box with JioSaavn data alone. Two optional
+Autoplay (AutoQueue) works out of the box with Dapple catalogue data. Two optional
 environment variables upgrade it: `LASTFM_API_KEY` (artist-level similarity —
 Last.fm `artist.getsimilar`; a free key from last.fm/api) and
 `SOUNDCLOUD_CLIENT_ID`. Nothing is written to the repo; pass them at launch:

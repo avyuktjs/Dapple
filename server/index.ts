@@ -354,7 +354,7 @@ app.get("/api/health", async () => ({
   app: "Dapple",
   musicDir: "",
   sources: ["dapple"],
-  upstream: "jiosaavn",
+  upstream: "dapple",
 }));
 
 app.get("/api/home", async () => {

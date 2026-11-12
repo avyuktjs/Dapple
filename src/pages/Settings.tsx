@@ -175,7 +175,7 @@ export default function SettingsPage() {
           <HardDrive size={14} className="text-accent" /> Sources
         </h2>
         <p className="text-[11.5px] leading-relaxed text-mute">
-          <span className="text-white/80">JioSaavn</span> — full tracks from the JioSaavn catalogue. <br />
+          <span className="text-white/80">Dapple Music</span> — full tracks from the Dapple catalogue. <br />
           <span className="text-white/80">Lyrics</span> — LRCLIB, a free and open lyrics database.
         </p>
         {health && (
