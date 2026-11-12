@@ -5,7 +5,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import type { Collection, Track } from "../shared/types.ts";
-import { jiosaavn } from "./jiosaavn.ts";
+import { BASE, jiosaavn } from "./jiosaavn.ts";
 import { deezerRelatedArtists, deezerArtistPicture, resolveJioSaavnArtistId } from "./similar.ts";
 import { lastfmSimilarArtists } from "./lastfm.ts";
 import { favorites, history, playlists } from "./db.ts";
@@ -627,6 +627,25 @@ app.get<{ Querystring: { url?: string } }>("/api/art", async (req, reply) => {
     if (ct) reply.header("content-type", ct);
     reply.header("cache-control", "public, max-age=86400");
     return reply.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+/** JioSaavn upstream proxy: /api.php?__call=... is not covered by /api/<route> handlers,
+ *  so forward it to the configured JioSaavn base (env-overridable, defaults to jiosaavn.com). */
+app.get<{ Querystring: Record<string, string> }>("/api.php", async (req, reply) => {
+  const origin = new URL(JIOSAAVN_BASE).origin;
+  const target = new URL(req.url, origin);
+  try {
+    const upstream = await fetch(target.toString(), {
+      headers: { "user-agent": "Dapple/0.1", accept: "application/json" },
+      redirect: "follow",
+    });
+    if (!upstream.ok) return reply.code(upstream.status).send({ error: "upstream_failed" });
+    const ct = upstream.headers.get("content-type");
+    if (ct) reply.header("content-type", ct);
+    return reply.send(await upstream.json());
   } catch {
     return reply.code(502).send({ error: "upstream_failed" });
   }

@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 
 const BASE = process.env.JIOSAAVN_BASE || "https://www.jiosaavn.com/api.php";
+export { BASE };
 const KEY = "38346591";
 
 interface JioArtist { id: string; name: string; role?: string; image?: string; perma_url?: string; type?: string }
