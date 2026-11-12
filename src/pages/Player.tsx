@@ -25,6 +25,14 @@ export default function PlayerPage() {
     api.track(full).then(setTrack).catch(() => setNotFound(true));
   }, [id]);
 
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
   if (notFound) return <Empty title="Could not load this track" hint="It may have been removed upstream." />;
   if (!track) {
     return (

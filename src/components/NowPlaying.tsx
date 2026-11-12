@@ -1256,6 +1256,15 @@ export function NowPlaying() {
     return () => window.removeEventListener("resize", fn);
   }, []);
 
+  useEffect(() => {
+    if (!showNowPlaying || !current) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [showNowPlaying, current]);
+
   if (!showNowPlaying || !current) return null;
 
   return (
