@@ -120,13 +120,10 @@ export function Artwork({
       />
     );
   }
+  // No artwork (or every source failed) → Dapple's own icon, never a broken image.
   return (
-    <div className={`${rounded} grid place-items-center bg-white/[0.04] text-mute ${className}`}>
-      <svg viewBox="0 0 24 24" className="h-1/3 w-1/3 opacity-40" fill="none" stroke="currentColor" strokeWidth="1.5">
-        <path d="M9 18V6l10-2v12" />
-        <circle cx="7" cy="18" r="2" />
-        <circle cx="17" cy="16" r="2" />
-      </svg>
+    <div className={`${rounded} grid place-items-center overflow-hidden bg-white/[0.04] ${className}`}>
+      <img src="/icon.png" alt="Dapple" className="h-full w-full object-cover" />
     </div>
   );
 }
