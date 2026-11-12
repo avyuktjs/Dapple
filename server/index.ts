@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import fastifyCompress from "@fastify/compress";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import { createReadStream, existsSync, statSync } from "node:fs";
@@ -16,6 +17,11 @@ const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
 
 await app.register(fastifyWebsocket);
+await app.register(fastifyCompress, {
+  global: true,
+  encodings: ["br", "gzip", "deflate"],
+  threshold: 1024,
+});
 
 const TTL = <T>(ms: number) => {
   const map = new Map<string, { at: number; val: T }>();
@@ -29,11 +35,48 @@ const TTL = <T>(ms: number) => {
     set(k: string, val: T) { map.set(k, { at: Date.now(), val }); },
   };
 };
-const searchCache = TTL<{ tracks: Track[]; collections: any[] }>(90_000);
-const homeCache = TTL<any>(120_000);
+
+type SwrEntry<T> = { at: number; val: T; loading?: boolean };
+
+/** Serve stale data instantly and refresh in the background once it is older
+ *  than `freshMs`. Keeps navigation responsive after the first view while still
+ *  converging on fresh upstream data. */
+async function swr<T>(
+  map: Map<string, SwrEntry<T>>,
+  key: string,
+  freshMs: number,
+  staleMs: number,
+  load: () => Promise<T>,
+): Promise<T> {
+  const hit = map.get(key);
+  const now = Date.now();
+  if (hit) {
+    const age = now - hit.at;
+    if (age <= freshMs) return hit.val;
+    if (age <= staleMs) {
+      if (!hit.loading) {
+        hit.loading = true;
+        load()
+          .then((val) => map.set(key, { val, at: Date.now() }))
+          .catch(() => { hit.loading = false; });
+      }
+      return hit.val;
+    }
+    map.delete(key);
+  }
+  const val = await load();
+  map.set(key, { val, at: Date.now() });
+  return val;
+}
+
+const searchCache = TTL<{ tracks: Track[]; collections: any[] }>(5 * 60_000);
 const trackCache = TTL<Track>(10 * 60_000);
-const collectionCache = TTL<any>(5 * 60_000);
+const collectionSwr = new Map<string, SwrEntry<any>>();
+const homeSwr = new Map<string, SwrEntry<any>>();
+const relatedSwr = new Map<string, SwrEntry<{ tracks: Track[] }>>();
 const streamUrlCache = TTL<string>(20 * 60_000);
+const artCache = new Map<string, { at: number; ct: string; buf: Buffer }>();
+const ART_TTL = 60 * 60_000;
 
 const withTimeout = async <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> => {
   let t: ReturnType<typeof setTimeout> | undefined;
@@ -164,12 +207,38 @@ const parseList = (s: string | undefined) =>
 const detectMoodMulti = (texts: string[]): string | undefined =>
   detectMood(texts.filter(Boolean).join(" "), "");
 
+/** Resolve a name to a JioSaavn artist id using the one-call artist endpoint first;
+ *  fall back to a full catalog search only when that misses. */
+async function artistIdForName(name: string): Promise<string | undefined> {
+  try {
+    const arts = await jiosaavn.searchArtists(name);
+    const norm = (s: string) =>
+      s.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+    const wanted = norm(name);
+    const hit =
+      arts.find((c) => norm(c.title) === wanted) ??
+      arts.find((c) => {
+        const t = norm(c.title);
+        return t.length > 0 && (t.includes(wanted) || wanted.includes(t));
+      });
+    if (hit) return hit.id.replace(/^jiosaavn:artist:/, "");
+  } catch {
+    // fall through to track search
+  }
+  return resolveJioSaavnArtistId(name, (q) => jiosaavn.search(q));
+}
+
 app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; artistIds?: string; language?: string; album?: string } }>("/api/related", async (req) => {
   const title = (req.query.title ?? "").trim();
   const artist = (req.query.artist ?? "").trim();
   const artistIds = parseList(req.query.artistIds ?? req.query.artistId).slice(0, 4);
   const langParam = (req.query.language ?? "").trim().toLowerCase();
   const album = (req.query.album ?? "").trim();
+  const relatedKey = [title, artist, [...artistIds].sort().join(","), langParam, album]
+    .join("|")
+    .toLowerCase();
+  const relatedHit = relatedSwr.get(relatedKey);
+  if (relatedHit && Date.now() - relatedHit.at < 5 * 60_000) return relatedHit.val;
   const nt = title ? normTitle(title) : "";
   const lang = langParam || detectLanguage(title, artist);
   const isArtistKnown = artist.length > 0 && artist.toLowerCase() !== "unknown artist";
@@ -275,7 +344,7 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
     Promise.all(
       similarEntries.map(async ({ name, bonus }) => ({
         bonus,
-        id: await resolveJioSaavnArtistId(name, (q) => jiosaavn.search(q)),
+        id: await artistIdForName(name),
       })),
     ),
   ]);
@@ -369,7 +438,9 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
       kept.add(t.id);
     }
   }
-  return { tracks: diversified };
+  const result = { tracks: diversified };
+  relatedSwr.set(relatedKey, { val: result, at: Date.now() });
+  return result;
 });
 
 type Id = { id: string };
@@ -389,12 +460,8 @@ app.get("/api/health", async () => ({
 }));
 
 app.get("/api/home", async () => {
-  const cached = homeCache.get("home");
-  if (cached) return cached;
   try {
-    const data = await jiosaavn.home();
-    homeCache.set("home", data);
-    return data;
+    return await swr(homeSwr, "home", 2 * 60_000, 60 * 60_000, () => jiosaavn.home());
   } catch {
     return { sections: [], playlists: [], localCount: 0 };
   }
@@ -472,8 +539,8 @@ app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
   if (cached) return cached;
   try {
     const basePromise = jiosaavn.search(q).catch(() => ({ tracks: [] as Track[], collections: [] }));
-    // Keep normal searches snappy: allow lyrics matching, but don't let it stall results for long.
-    const lyricsPromise = withTimeout(lyricsSearchTracks(q), 4500, [] as Track[]);
+    // Keep normal searches snappy: allow lyrics matching, but never let it stall results.
+    const lyricsPromise = withTimeout(lyricsSearchTracks(q), 900, [] as Track[]);
     const [base, lyricMatches] = await Promise.all([basePromise, lyricsPromise]);
     let result = base;
     if (lyricMatches.length) {
@@ -544,8 +611,8 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
   const resolved = await Promise.all(
     similar.map(async ({ name: n }) => {
       try {
-        const [res, pic] = await Promise.all([
-          withTimeout(jiosaavn.search(n), 3500, { tracks: [] as Track[], collections: [] } as any),
+        const [arts, pic] = await Promise.all([
+          withTimeout(jiosaavn.searchArtists(n), 2500, [] as Collection[]),
           deezerArtistPicture(n),
         ]);
         const normA = (s: string) =>
@@ -555,10 +622,9 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
             .replace(/\s+/g, " ")
             .trim();
         const wanted = normA(n);
-        const arts = (res.collections ?? []).filter((c: any) => c.kind === "artist");
         const hit =
-          arts.find((c: any) => normA(c.title) === wanted) ??
-          arts.find((c: any) => {
+          arts.find((c) => normA(c.title) === wanted) ??
+          arts.find((c) => {
             const t = normA(c.title);
             return t.length > 0 && (t.includes(wanted) || wanted.includes(t));
           });
@@ -586,19 +652,16 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
 
 app.get<{ Params: { id: string } }>("/api/collections/:id", async (req, reply) => {
   const id = req.params.id;
-  const cached = collectionCache.get(id);
-  if (cached) return cached;
+  if (!id.startsWith("jiosaavn:")) return reply.code(404).send({ error: "not_found" });
   try {
-    if (id.startsWith("jiosaavn:")) {
+    return await swr(collectionSwr, id, 5 * 60_000, 24 * 60 * 60_000, async () => {
       let data = await jiosaavn.collection(id.slice("jiosaavn:".length));
       if (data.kind === "artist") {
         const related = await artistRelatedCollections(data.title, data.id);
         data = { ...data, relatedArtists: related, fansAlsoLike: related };
       }
-      collectionCache.set(id, data);
       return data;
-    }
-    return reply.code(404).send({ error: "not_found" });
+    });
   } catch (err) {
     return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
   }
@@ -616,17 +679,29 @@ app.get<{ Querystring: { url?: string } }>("/api/art", async (req, reply) => {
     return reply.code(400).send({ error: "bad_request" });
   }
   if (target.protocol !== "http:" && target.protocol !== "https:") return reply.code(400).send({ error: "bad_request" });
+  const key = target.toString();
+  const hit = artCache.get(key);
+  if (hit && Date.now() - hit.at < ART_TTL) {
+    reply.header("content-type", hit.ct);
+    reply.header("content-length", hit.buf.length);
+    reply.header("cache-control", "public, max-age=604800, immutable");
+    return reply.send(hit.buf);
+  }
   try {
-    const upstream = await fetch(target.toString(), {
+    const upstream = await fetch(key, {
       headers: { "user-agent": "Dapple/0.1", accept: "image/avif,image/webp,image/*,*/*" },
       redirect: "follow",
     });
     if (!upstream.ok) return reply.code(upstream.status).send({ error: "upstream_failed" });
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    const ct = upstream.headers.get("content-type") ?? "application/octet-stream";
+    if (artCache.size > 300) artCache.clear();
+    artCache.set(key, { at: Date.now(), ct, buf });
     reply.status(upstream.status);
-    const ct = upstream.headers.get("content-type");
-    if (ct) reply.header("content-type", ct);
-    reply.header("cache-control", "public, max-age=86400");
-    return reply.send(Buffer.from(await upstream.arrayBuffer()));
+    reply.header("content-type", ct);
+    reply.header("content-length", buf.length);
+    reply.header("cache-control", "public, max-age=604800, immutable");
+    return reply.send(buf);
   } catch {
     return reply.code(502).send({ error: "upstream_failed" });
   }
@@ -826,7 +901,16 @@ app.get<{ Params: { code: string } }>(
 
 const dist = join(process.cwd(), "dist");
 if (existsSync(dist)) {
-  await app.register(fastifyStatic, { root: dist });
+  await app.register(fastifyStatic, {
+    root: dist,
+    maxAge: "30d",
+    immutable: true,
+    setHeaders: (reply, filePath) => {
+      if (/\.(html|webmanifest)$/.test(filePath) || /\/(sw|registerSW)\.js$/.test(filePath)) {
+        reply.header("cache-control", "no-cache");
+      }
+    },
+  });
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith("/api") || req.url.startsWith("/ws")) {
       return reply.code(404).send({ error: "not_found" });

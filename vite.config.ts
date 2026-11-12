@@ -38,9 +38,13 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\/api\/(home|search|tracks|collections|lyrics)/,
-            handler: "NetworkFirst",
-            options: { cacheName: "sonora-api", networkTimeoutSeconds: 5 },
+            urlPattern: /\/api\/(home|search|tracks|collections|related|lyrics)/,
+            handler: "StaleWhileRevalidate",
+            options: {
+              cacheName: "sonora-api",
+              expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 12 },
+              cacheableResponse: { statuses: [200] },
+            },
           },
         ],
       },

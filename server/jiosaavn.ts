@@ -360,6 +360,14 @@ export const jiosaavn = {
     return { tracks, collections };
   },
 
+  /** Lean artist-only search: one upstream call instead of the six-way catalog search. */
+  searchArtists: async (query: string): Promise<Collection[]> => {
+    const res = await fetchJson(
+      apiUrl("search.getArtistResults", { q: query, p: 1, n: 10, ctx: "web6dot0", api_version: 4 }),
+    ).catch(() => null);
+    return (res?.results ?? []).map(mapArtistCollection);
+  },
+
   /** Lean same-artist pool for autoplay: top songs pages only (no album shelves). */
   artistTracks: async (id: string, pages = 7): Promise<Track[]> => {
     const aid = String(id).trim();
@@ -562,27 +570,29 @@ export const jiosaavn = {
             .trim();
         const seedNorm = normName(seedName);
         const seen = new Set(byAlbumId);
-        for (const page of [1, 2, 3]) {
-          try {
-            const res = await fetchJson(apiUrl("search.getAlbumResults", { q: seedName, page, cc: "in", _d: 1 }));
-            for (const a of res?.results ?? []) {
-              const primaries = decode(a?.primary_artists ?? "")
-                .split(",")
-                .map((x: string) => normName(x))
-                .filter(Boolean);
-              const lead = primaries.some(
-                (p: string) => p === seedNorm || p.includes(seedNorm) || seedNorm.includes(p),
-              );
-              if (!lead) continue;
-              const key = String(a?.albumid ?? a?.id ?? "");
-              if (!key || seen.has(key)) continue;
-              seen.add(key);
-              byAlbumId.add(key);
-              const col = toAlbumCollection({ ...a, albumid: key });
-              if (col) albums.push(col);
-            }
-          } catch {
-            // fall back silently — degraded edge
+        const searchPages = await Promise.allSettled(
+          [1, 2, 3].map((page) =>
+            fetchJson(apiUrl("search.getAlbumResults", { q: seedName, page, cc: "in", _d: 1 })),
+          ),
+        );
+        for (const page of searchPages) {
+          if (page.status !== "fulfilled") continue;
+          const res = page.value;
+          for (const a of res?.results ?? []) {
+            const primaries = decode(a?.primary_artists ?? "")
+              .split(",")
+              .map((x: string) => normName(x))
+              .filter(Boolean);
+            const lead = primaries.some(
+              (p: string) => p === seedNorm || p.includes(seedNorm) || seedNorm.includes(p),
+            );
+            if (!lead) continue;
+            const key = String(a?.albumid ?? a?.id ?? "");
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            byAlbumId.add(key);
+            const col = toAlbumCollection({ ...a, albumid: key });
+            if (col) albums.push(col);
           }
         }
       }
