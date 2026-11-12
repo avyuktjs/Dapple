@@ -391,7 +391,7 @@ export const usePlayer = create<State>((set, get) => {
       }
       if (nextIndex >= queue.length) {
         if (repeat === "all") nextIndex = 0;
-        else if (get().autoplay) {
+        else if (auto && get().autoplay) {
           void get().advanceAutoplay();
           return;
         }
