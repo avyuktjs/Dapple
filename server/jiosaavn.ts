@@ -526,9 +526,9 @@ export const jiosaavn = {
       }
 
       // Degraded upstream (datacenter edges often serve empty album pages):
-      // rebuild the discography from the album search endpoint, keeping only the
+      // rebuild/extend the discography from the album search endpoint, keeping only the
       // releases where the seed artist is a credited primary artist.
-      if (albums.length === 0 && decode(data?.name ?? "").trim()) {
+      if (decode(data?.name ?? "").trim()) {
         const seedName = decode(data?.name).trim();
         const normName = (s: string) =>
           String(s ?? "")

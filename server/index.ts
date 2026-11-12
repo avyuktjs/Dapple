@@ -519,18 +519,20 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
     Promise.all([seedName].map((n) => deezerRelatedArtists(n, 10))),
     Promise.all([seedName].map((n) => lastfmSimilarArtists(n, 10))),
   ]).then(([deezerLists, lastfmLists]) => {
-    const out = new Map<string, { name: string; score: number }>();
+    const lastfm = new Map<string, { name: string; score: number }>();
+    for (const { name: n, match } of lastfmLists.flat()) {
+      const k = nameKey(n);
+      if (!k || k === seedKey || lastfm.has(k)) continue;
+      lastfm.set(k, { name: n, score: Math.round(75 + 15 * match) });
+    }
+    // Last.fm similarity is far better for niche artists; only let Deezer
+    // pad the list when Last.fm runs dry.
+    if (lastfm.size >= 6) return [...lastfm.values()].sort((a, b) => b.score - a.score).slice(0, 12);
+    const out = new Map(lastfm);
     for (const n of deezerLists.flat()) {
       const k = nameKey(n);
       if (!k || k === seedKey || out.has(k)) continue;
-      out.set(k, { name: n, score: 80 });
-    }
-    for (const { name: n, match } of lastfmLists.flat()) {
-      const k = nameKey(n);
-      if (!k || k === seedKey) continue;
-      const score = Math.round(75 + 15 * match);
-      const prev = out.get(k);
-      if (!prev || prev.score < score) out.set(k, { name: n, score });
+      out.set(k, { name: n, score: 70 });
     }
     return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 12);
   }).catch(() => [] as { name: string; score: number }[]);
