@@ -497,9 +497,14 @@ export const jiosaavn = {
           ...(a.more_info?.artistMap?.featured_artists ?? []),
           ...(a.more_info?.artistMap?.artists ?? []),
         ].map((x: any) => String(x?.id ?? "")).filter(Boolean);
-        const hashLead = String((a.artistHash?.music ?? [])[0]?.[1] ?? "") === aid;
-        const appears = allArtists.includes(aid);
-        const isLead = primaries.length ? primaries.includes(aid) : (hashLead || (trustSource && (appears || !primaries.length)));
+      const hashIds = Array.isArray(a?.artistHash?.music)
+        ? a.artistHash.music.map((e: any) => String(e?.[1] ?? ""))
+        : [];
+      const hashLead = hashIds[0] === aid;
+      // Degraded edges ship no artistMap; fall back to the contribution hash for credits.
+      const mapEmpty = allArtists.length === 0 && primaries.length === 0;
+      const appears = mapEmpty ? hashIds.includes(aid) : allArtists.includes(aid);
+      const isLead = primaries.length ? primaries.includes(aid) : (hashLead || (!mapEmpty && trustSource && appears));
         if (isLead) {
           if (byAlbumId.has(key)) return;
           byAlbumId.add(key);
@@ -518,6 +523,44 @@ export const jiosaavn = {
       for (const ap of albumPageRes) {
         if (ap.status !== "fulfilled") continue;
         for (const a of ap.value?.topAlbums?.albums ?? []) pushAlbum(a, true);
+      }
+
+      // Degraded upstream (datacenter edges often serve empty album pages):
+      // rebuild the discography from the album search endpoint, keeping only the
+      // releases where the seed artist is a credited primary artist.
+      if (albums.length === 0 && decode(data?.name ?? "").trim()) {
+        const seedName = decode(data?.name).trim();
+        const normName = (s: string) =>
+          String(s ?? "")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+        const seedNorm = normName(seedName);
+        const seen = new Set(byAlbumId);
+        for (const page of [1, 2]) {
+          try {
+            const res = await fetchJson(apiUrl("search.getAlbumResults", { q: seedName, page, cc: "in", _d: 1 }));
+            for (const a of res?.results ?? []) {
+              const primaries = decode(a?.primary_artists ?? "")
+                .split(",")
+                .map((x: string) => normName(x))
+                .filter(Boolean);
+              const lead = primaries.some(
+                (p: string) => p === seedNorm || p.includes(seedNorm) || seedNorm.includes(p),
+              );
+              if (!lead) continue;
+              const key = String(a?.albumid ?? a?.id ?? "");
+              if (!key || seen.has(key)) continue;
+              seen.add(key);
+              byAlbumId.add(key);
+              const col = toAlbumCollection({ ...a, albumid: key });
+              if (col) albums.push(col);
+            }
+          } catch {
+            // fall back silently — degraded edge
+          }
+        }
       }
 
       const splitBy = 7;
