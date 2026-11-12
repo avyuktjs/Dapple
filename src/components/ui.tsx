@@ -46,33 +46,77 @@ export async function downloadTrack(track: Track) {
   }
 }
 
+/** Rewrite a JioSaavn CDN artwork URL to a specific edge size. Other hosts are
+ *  returned untouched. JioSaavn supports 50/150/250/500 squares, using `-` for
+ *  album/artist covers and `_` for editorial playlist covers. */
+export function artworkVariant(src: string | undefined, size: number): string | undefined {
+  if (!src) return src;
+  if (/-\d+x\d+\.(?:jpe?g|png|webp)(?:\?|$)/i.test(src)) {
+    return src.replace(
+      /-(\d+)x(\d+)(\.(?:jpe?g|png|webp))(\?.*)?$/i,
+      `-${size}x${size}$3$4`,
+    );
+  }
+  if (/_\d+x\d+\.(?:jpe?g|png|webp)(?:\?|$)/i.test(src)) {
+    return src.replace(
+      /_(\d+)x(\d+)(\.(?:jpe?g|png|webp))(\?.*)?$/i,
+      `_${size}x${size}$3$4`,
+    );
+  }
+  // Unsized editorial covers: .../editorial/Name_20260101.jpg. Their `?bch=`
+  // parameter is only a cache buster, so it can be dropped safely.
+  if (/c\.saavncdn\.com\/editorial\//.test(src)) {
+    return src
+      .replace(/\?.*$/, "")
+      .replace(/(\.(?:jpe?g|png|webp))$/i, `_${size}x${size}$1`);
+  }
+  return src;
+}
+
 export function Artwork({
   src,
   alt,
   className = "",
   rounded = "rounded-lg",
   eager = false,
+  size = 250,
 }: {
   src?: string;
   alt: string;
   className?: string;
   rounded?: string;
   eager?: boolean;
+  /** Requested CDN edge size (JioSaavn supports 50/150/250/500). */
+  size?: number;
 }) {
   const [failed, setFailed] = useState(false);
-  const resolvedSrc = src && /^https?:\/\//.test(src) ? `/api/art?url=${encodeURIComponent(src)}` : src;
-  useEffect(() => setFailed(false), [src]);
+  const [directFailed, setDirectFailed] = useState(false);
+  const remote = Boolean(src && /^https?:\/\//.test(src));
+  const sized = artworkVariant(src, size);
+  const resolvedSrc = remote
+    ? directFailed
+      ? `/api/art?url=${encodeURIComponent(sized!)}`
+      : sized
+    : src;
+  useEffect(() => {
+    setFailed(false);
+    setDirectFailed(false);
+  }, [src]);
   if (src && !failed) {
     return (
       <img
         src={resolvedSrc}
         alt={alt}
         loading={eager ? "eager" : "lazy"}
+        fetchPriority={eager ? "high" : "auto"}
         decoding="async"
         referrerPolicy="no-referrer"
         draggable={false}
-        onError={() => setFailed(true)}
-        className={`${rounded} select-none object-cover ${className}`}
+        onError={() => {
+          if (remote && !directFailed) setDirectFailed(true);
+          else setFailed(true);
+        }}
+        className={`${rounded} select-none bg-white/[0.04] object-cover ${className}`}
       />
     );
   }
@@ -523,7 +567,7 @@ export function TrackRow(props: any) {
       className={`group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 text-left transition hover:bg-white/[0.05] ${active ? "bg-white/[0.05]" : ""} ${compact ? "py-1.5" : "py-2"}`}
     >
       <div className="relative h-10 w-10 shrink-0">
-        <Artwork src={t.artwork} alt="" className="h-10 w-10" rounded="rounded-md" />
+        <Artwork src={t.artwork} alt="" className="h-10 w-10" rounded="rounded-md" size={150} />
         {active ? (
           <span className="absolute inset-0 grid place-items-center rounded-md bg-black/40">
             <span className={`eqbars ${playing ? "" : "paused"}`}><i /><i /><i /></span>

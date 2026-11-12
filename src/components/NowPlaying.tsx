@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { usePlayer } from "../lib/store";
 import { fmtTime } from "../lib/format";
-import { ArtistName, Artwork, TrackOptionsMenuButton } from "./ui";
+import { artworkVariant, ArtistName, Artwork, TrackOptionsMenuButton } from "./ui";
 import type { LyricLine } from "../../shared/types";
 
 /* ─────────────────────────────────────────────────────────
@@ -466,6 +466,7 @@ function QueuePanel({
                       alt={track.title}
                       className={`h-11 w-11 shrink-0 ${i === currentIndex ? "ring-2 ring-white/40" : ""}`}
                       rounded="rounded-lg"
+                      size={150}
                     />
                     <span className="min-w-0 flex-1">
                       <span
@@ -532,6 +533,8 @@ function InfoPanel({ current }: { current: import("../../shared/types").Track })
         alt={current.title}
         rounded="rounded-2xl"
         className="aspect-square w-full shadow-[0_18px_50px_rgba(0,0,0,0.55)] ring-1 ring-white/10"
+        eager
+        size={500}
       />
       <dl className="mt-6 space-y-4">
         {rows.map(([label, value]) =>
@@ -795,7 +798,7 @@ function MobilePlayer() {
           <div
             className="pointer-events-none absolute inset-0"
             style={{
-              backgroundImage: `url(${current.artwork})`,
+              backgroundImage: `url(${artworkVariant(current.artwork, 150)})`,
               backgroundSize: "cover",
               backgroundPosition: "center",
               filter: "blur(70px) brightness(0.15) saturate(0.6)",
@@ -812,7 +815,7 @@ function MobilePlayer() {
           onPointerMove={drag.onPointerMove}
           onPointerUp={drag.onPointerUp}
         >
-          <Artwork src={current.artwork} alt={current.title} className="h-10 w-10 shrink-0" rounded="rounded-md" />
+          <Artwork src={current.artwork} alt={current.title} className="h-10 w-10 shrink-0" rounded="rounded-md" size={150} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] font-semibold leading-tight text-white">{current.title}</p>
             <p className="truncate text-[11px] text-white/45">
@@ -893,6 +896,9 @@ function MobilePlayer() {
             src={current.artwork}
             alt=""
             aria-hidden
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover"
             style={{ filter: "brightness(0.85)" }}
           />
@@ -1027,7 +1033,7 @@ function DesktopPlayer() {
         <div
           className="pointer-events-none absolute inset-0"
           style={{
-            backgroundImage: `url(${current.artwork})`,
+            backgroundImage: `url(${artworkVariant(current.artwork, 150)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
             filter: "blur(80px) brightness(0.1) saturate(0.5)",
@@ -1089,6 +1095,8 @@ function DesktopPlayer() {
                 alt={current.title}
                 className="aspect-square w-full"
                 rounded="rounded-2xl"
+                eager
+                size={500}
               />
             </div>
 

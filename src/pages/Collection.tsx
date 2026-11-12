@@ -85,6 +85,8 @@ export default function CollectionPage() {
             alt={data.title}
             rounded={isArtist ? "rounded-full" : "rounded-xl"}
             className="h-32 w-32 shrink-0 object-cover ring-1 ring-white/10 shadow-[0_16px_40px_-20px_rgba(0,0,0,0.9)] sm:h-44 sm:w-44"
+            eager
+            size={500}
           />
           <div className="min-w-0 flex-1 pb-0.5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/55">

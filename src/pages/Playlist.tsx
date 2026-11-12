@@ -98,7 +98,7 @@ export default function PlaylistPage() {
             >
               <button onClick={() => play(t, playlist.tracks, i)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                 <span className="w-4 text-center text-[11px] tabular-nums text-mute">{i + 1}</span>
-                <Artwork src={t.artwork} alt={t.title} className="h-10 w-10 shrink-0" rounded="rounded-lg" />
+                <Artwork src={t.artwork} alt={t.title} className="h-10 w-10 shrink-0" rounded="rounded-lg" size={150} />
                 <span className="min-w-0">
                   <span className="block truncate text-[13px] font-medium">{t.title}</span>
                   <span className="block truncate text-[11px] text-mute">{t.artist}</span>

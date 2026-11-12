@@ -14,7 +14,7 @@ import {
 import type { Collection, Track } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
-import { Artwork, DragScroller, HScroller, Skeleton } from "../components/ui";
+import { artworkVariant, Artwork, DragScroller, HScroller, Skeleton } from "../components/ui";
 
 interface HomeData {
   sections: { id: string; title: string; tracks: Track[] }[];
@@ -90,7 +90,7 @@ export default function HomePage() {
           <div
             className="absolute inset-0"
             style={{
-              backgroundImage: `url(${heroTrack.artwork})`,
+              backgroundImage: `url(${artworkVariant(heroTrack.artwork, 150)})`,
               backgroundSize: "cover",
               backgroundPosition: "center",
               filter: "blur(32px) brightness(0.35) saturate(1.2)",
@@ -157,7 +157,7 @@ export default function HomePage() {
                   zIndex: i,
                 }}
               >
-                <Artwork src={t.artwork} alt={t.title} className="h-full w-full" rounded="rounded-none" />
+                <Artwork src={t.artwork} alt={t.title} className="h-full w-full" rounded="rounded-none" eager />
               </button>
             ))}
           </div>
@@ -353,7 +353,7 @@ function TrendRow({
         {rank}
       </span>
       <button onClick={() => onPlay(track)} className="shrink-0">
-        <Artwork src={track.artwork} alt={track.title} className="h-10 w-10" rounded="rounded-lg" />
+        <Artwork src={track.artwork} alt={track.title} className="h-10 w-10" rounded="rounded-lg" size={150} />
       </button>
       <button onClick={() => onPlay(track)} className="min-w-0 flex-1 text-left">
         <p className="truncate text-[13px] font-semibold leading-tight text-white">{track.title}</p>
@@ -382,7 +382,7 @@ function SuggestRow({
   return (
     <div className="group flex items-center gap-3 rounded-xl px-3 py-2.5 transition hover:bg-white/5">
       <button onClick={() => onPlay(track)} className="shrink-0">
-        <Artwork src={track.artwork} alt={track.title} className="h-11 w-11" rounded="rounded-lg" />
+        <Artwork src={track.artwork} alt={track.title} className="h-11 w-11" rounded="rounded-lg" size={150} />
       </button>
       <button onClick={() => onPlay(track)} className="min-w-0 flex-1 text-left">
         <p className="truncate text-[13.5px] font-semibold leading-tight text-white">{track.title}</p>

@@ -45,6 +45,8 @@ export default function PlayerPage() {
           src={track.artwork}
           alt={track.title}
           className="h-64 w-64 rounded-3xl shadow-[0_32px_80px_rgba(0,0,0,0.7)] ring-1 ring-white/10 sm:h-72 sm:w-72"
+          eager
+          size={500}
         />
         <p className="mt-6 text-[10.5px] font-bold uppercase tracking-[0.26em] text-accent/90">Ready to play</p>
         <h1 className="mt-2 text-[24px] font-extrabold leading-tight tracking-tight text-white">{track.title}</h1>

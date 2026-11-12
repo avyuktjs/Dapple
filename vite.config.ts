@@ -28,6 +28,26 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         runtimeCaching: [
           {
+            // Artwork is immutable (unique filenames per upload). Cache it on disk so
+            // repeat visits paint instantly without touching the network.
+            urlPattern: /^https:\/\/(c\.saavncdn\.com|cdn-images\.dzcdn\.net)\/.*/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "dapple-art",
+              expiration: { maxEntries: 600, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            urlPattern: /\/api\/art/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "dapple-art-proxy",
+              expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
             urlPattern: /\/api\/(stream|local\/stream)/,
             handler: "CacheFirst",
             options: {
