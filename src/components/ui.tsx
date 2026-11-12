@@ -371,9 +371,9 @@ export function TrackOptionsMenuButton({
           onClose={() => setOpen(false)}
           onPlayNext={() => { doPlayNext(); notify("Playing next"); }}
           onAddToQueue={() => { doAddToQueue(); notify("Added to queue"); }}
-          onAddToPlaylist={(playlistId) => { if (!auth.require()) return; void addToPlaylist(playlistId, track); }}
-          onCreatePlaylist={(name) => {
-            if (!auth.require()) return Promise.resolve(undefined);
+          onAddToPlaylist={async (playlistId) => { if (!auth.require()) return; await addToPlaylist(playlistId, track); }}
+          onCreatePlaylist={async (name) => {
+            if (!auth.require()) return undefined;
             return createPlaylist(name);
           }}
           onNotify={notify}

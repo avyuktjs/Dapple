@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Play, Trash2, X, ArrowLeft, ListMusic } from "lucide-react";
 import { api } from "../lib/api";
@@ -10,14 +10,27 @@ export default function PlaylistPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const playlists = usePlayer((s) => s.playlists);
+  const loadLibrary = usePlayer((s) => s.loadLibrary);
   const play = usePlayer((s) => s.play);
   const playCollection = usePlayer((s) => s.playCollection);
   const deletePlaylist = usePlayer((s) => s.deletePlaylist);
   const currentId = usePlayer((s) => s.current?.id);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const playlist = playlists.find((p) => p.id === id);
 
+  useEffect(() => {
+    let cancelled = false;
+    void loadLibrary().finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, loadLibrary]);
+
   if (!playlist) {
+    if (loading) return <Empty title="Loading playlist…" />;
     return (
       <Empty
         title="Playlist not found"

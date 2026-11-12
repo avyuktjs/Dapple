@@ -624,21 +624,43 @@ export const usePlayer = create<State>((set, get) => {
     isFavorite: (id) => get().favorites.some((f) => f.id === id),
 
     createPlaylist: async (name) => {
-      const pl = await api.createPlaylist(name);
-      set((s) => ({ playlists: [pl, ...s.playlists] }));
-      get().notify("Playlist created");
-      return pl;
+      try {
+        const pl = await api.createPlaylist(name);
+        if (!pl?.id) throw new Error("invalid_playlist");
+        set((s) => ({ playlists: [pl, ...s.playlists.filter((p) => p.id !== pl.id)] }));
+        get().notify("Playlist created");
+        return pl;
+      } catch (err) {
+        console.warn(err);
+        get().notify("Couldn't create playlist");
+        return undefined;
+      }
     },
 
     deletePlaylist: async (id) => {
+      const prev = get().playlists;
       set((s) => ({ playlists: s.playlists.filter((p) => p.id !== id) }));
-      await api.deletePlaylist(id).catch(() => {});
+      try {
+        await api.deletePlaylist(id);
+        get().notify("Playlist deleted");
+      } catch (err) {
+        console.warn(err);
+        set({ playlists: prev });
+        get().notify("Couldn't delete playlist");
+      }
     },
 
     addToPlaylist: async (playlistId, t) => {
-      const updated = await api.addToPlaylist(playlistId, t);
-      set((s) => ({ playlists: s.playlists.map((p) => (p.id === playlistId ? updated : p)) }));
-      get().notify("Added to playlist");
+      try {
+        const updated = await api.addToPlaylist(playlistId, t);
+        if (!updated?.id) throw new Error("invalid_playlist");
+        set((s) => ({ playlists: s.playlists.map((p) => (p.id === playlistId ? updated : p)) }));
+        get().notify("Added to playlist");
+      } catch (err) {
+        console.warn(err);
+        await get().loadLibrary().catch(() => {});
+        get().notify("Couldn't add to playlist");
+      }
     },
 
     download: async (t) => {
