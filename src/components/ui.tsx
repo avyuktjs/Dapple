@@ -342,11 +342,12 @@ export function HScroller({
     <section className="space-y-2.5">
       <div className="flex items-center justify-between">
         <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
-        <div className="flex items-center gap-1">
-          {action}
-          <button onClick={() => scroll(-1)} className="grid h-7 w-7 place-items-center rounded-full text-mute hover:bg-white/5 hover:text-white" aria-label="Scroll left"><ChevronLeft size={16} /></button>
-          <button onClick={() => scroll(1)} className="grid h-7 w-7 place-items-center rounded-full text-mute hover:bg-white/5 hover:text-white" aria-label="Scroll right"><ChevronRight size={16} /></button>
-        </div>
+        <button onClick={() => scroll(-1)} className="grid h-7 w-7 place-items-center rounded-full bg-white/[0.02] backdrop-blur-md border border-white/5 text-white/80 hover:bg-white/[0.05] hover:text-white transition">
+          <ChevronLeft size={16} />
+        </button>
+        <button onClick={() => scroll(1)} className="grid h-7 w-7 place-items-center rounded-full bg-white/[0.02] backdrop-blur-md border border-white/5 text-white/80 hover:bg-white/[0.05] hover:text-white transition">
+          <ChevronRight size={16} />
+        </button>
       </div>
       <div
         ref={drag.ref}
@@ -458,7 +459,7 @@ function TrackOptionsMenu({
     return () => window.removeEventListener("mousedown", close);
   }, [onClose]);
 
-  const item = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/85 transition hover:bg-white/8 hover:text-white";
+  const item = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/85 transition hover:bg-white/[0.05] hover:text-white backdrop-blur-md border border-white/5 bg-white/[0.02]";
   const icon = "shrink-0 text-white/45";
 
   if (showPlaylists) {
@@ -497,10 +498,10 @@ function TrackOptionsMenu({
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="New playlist"
-            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[12px] text-white placeholder:text-white/30 outline-none focus:border-white/20"
+            className="min-w-0 flex-1 rounded-lg border border-white/5 bg-white/[0.02] backdrop-blur-md text-white/80 placeholder:text-white/30 outline-none focus:border-white/20 transition"
             autoFocus
           />
-          <button type="submit" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-ink transition hover:bg-white/85" aria-label="Create playlist">
+          <button className="rounded-lg border border-white/5 bg-white/[0.02] backdrop-blur-md text-white/85 transition hover:bg-white/[0.05] focus:outline-none focus:border-white/20">
             <Plus size={15} />
           </button>
         </form>

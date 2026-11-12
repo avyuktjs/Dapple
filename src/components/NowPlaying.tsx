@@ -847,20 +847,18 @@ function MobilePlayer() {
         </div>
 
         {/* Bare transport — pinned low, above the bottom bar */}
-        <div
-          className="relative z-10 shrink-0 px-5 pb-1 pt-2"
-        >
+        <div className="relative z-10 shrink-0 px-5 pb-1 pt-2">
           <SeekBar position={position} duration={duration} onSeek={seek} />
           <div className="mt-1 flex items-center justify-center gap-12">
-            <button onClick={prev} className="grid h-11 w-11 place-items-center text-white transition active:scale-90" aria-label="Previous">
+            <button onClick={prev} className="grid h-11 w-11 place-items-center rounded-full bg-white/[0.02] backdrop-blur-md border border-white/5 text-white/80 hover:bg-white/[0.05] transition active:scale-90" aria-label="Previous">
               <SkipBack size={28} fill="currentColor" />
             </button>
-            <button onClick={toggle} className="text-white transition active:scale-90" aria-label={playing ? "Pause" : "Play"}>
+            <button onClick={toggle} className="rounded-full bg-white/[0.02] backdrop-blur-md border border-white/5 text-white/80 hover:bg-white/[0.05] transition active:scale-90" aria-label={playing ? "Pause" : "Play"}>
               {playing
-                ? <Pause size={44} fill="currentColor" strokeWidth={0} />
-                : <Play size={44} fill="currentColor" strokeWidth={0} className="translate-x-0.5" />}
+                ? <Pause size={44} fill="currentColor" />
+                : <Play size={44} fill="currentColor" />}
             </button>
-            <button onClick={() => next()} className="grid h-11 w-11 place-items-center text-white transition active:scale-90" aria-label="Next">
+            <button onClick={() => next()} className="grid h-11 w-11 place-items-center rounded-full bg-white/[0.02] backdrop-blur-md border border-white/5 text-white/80 hover:bg-white/[0.05] transition active:scale-90" aria-label="Next">
               <SkipForward size={28} fill="currentColor" />
             </button>
           </div>
