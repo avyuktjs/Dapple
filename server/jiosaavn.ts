@@ -63,6 +63,9 @@ function decode(s: unknown): string {
 
 function art(url?: string): string | undefined {
   if (!url) return undefined;
+  // JioSaavn serves a generic share-image placeholder for entities with no real artwork.
+  // Treat it as "no image" so the UI shows the Dapple icon fallback instead.
+  if (/static\.saavncdn\.com\/_i\/share-image/.test(url)) return undefined;
   return url.replace(/50x50|150x150/g, "500x500");
 }
 
