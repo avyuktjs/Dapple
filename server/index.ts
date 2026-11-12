@@ -33,6 +33,7 @@ const TTL = <T>(ms: number) => {
       return hit.val;
     },
     set(k: string, val: T) { map.set(k, { at: Date.now(), val }); },
+    del(k: string) { map.delete(k); },
   };
 };
 
@@ -730,22 +731,50 @@ app.get<{ Querystring: Record<string, string> }>("/api.php", async (req, reply) 
   }
 });
 
-/** Streaming proxy: gives us Range support, CORS and a stable URL to cache. */
-app.get<{ Params: Id }>("/api/stream/:id", async (req, reply) => {
+/** Audio delivery.
+ *
+ *  Normal playback redirects straight to the media CDN so the browser streams
+ *  from an edge near the listener instead of pulling every byte through this
+ *  server. `?dl=1` keeps the proxied path for explicit offline downloads, where
+ *  a stable same-origin response is needed by the service worker cache. */
+app.get<{ Params: Id; Querystring: { dl?: string } }>("/api/stream/:id", async (req, reply) => {
   const id = req.params.id;
   const range = req.headers.range;
+  const download = req.query.dl === "1";
 
   if (!id.startsWith("jiosaavn:")) return reply.code(400).send({ error: "unknown_source" });
+
+  const resolve = async () => {
+    const cached = streamUrlCache.get(id);
+    if (cached) return cached;
+    const url = await jiosaavn.streamUrl(id.slice("jiosaavn:".length));
+    streamUrlCache.set(id, url);
+    return url;
+  };
+
+  let upstreamUrl: string;
   try {
-    let upstreamUrl = streamUrlCache.get(id);
-    if (!upstreamUrl) {
-      upstreamUrl = await jiosaavn.streamUrl(id.slice("jiosaavn:".length));
-      streamUrlCache.set(id, upstreamUrl);
+    upstreamUrl = await resolve();
+  } catch (err) {
+    return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
+  }
+
+  if (!download) {
+    reply.header("cache-control", "no-store");
+    return reply.redirect(upstreamUrl, 302);
+  }
+
+  try {
+    const open = (url: string) =>
+      fetch(url, { headers: range ? { range } : {}, redirect: "follow" });
+
+    let upstream = await open(upstreamUrl);
+    // A cached media URL can go stale (rotated CDN object). Re-resolve once.
+    if (!upstream.ok && upstream.status !== 206) {
+      streamUrlCache.del(id);
+      upstreamUrl = await resolve();
+      upstream = await open(upstreamUrl);
     }
-    const upstream = await fetch(upstreamUrl, {
-      headers: range ? { range } : {},
-      redirect: "follow",
-    });
     if (!upstream.ok && upstream.status !== 206) {
       return reply.code(upstream.status).send({ error: "upstream_failed" });
     }

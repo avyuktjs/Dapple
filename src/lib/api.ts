@@ -86,4 +86,5 @@ export const api = {
   health: () => json<{ ok: boolean; app?: string; musicDir: string; sources: string[]; upstream?: string }>("/api/health"),
 };
 
-export const streamUrl = (id: string) => u(`/api/stream/${encodeURIComponent(id)}`);
+export const streamUrl = (id: string, download = false) =>
+  u(`/api/stream/${encodeURIComponent(id)}${download ? "?dl=1" : ""}`);

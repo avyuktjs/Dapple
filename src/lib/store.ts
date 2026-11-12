@@ -191,6 +191,8 @@ let el: HTMLAudioElement | null = null;
 let tick: number | null = null;
 let sleepTimer: ReturnType<typeof setInterval> | null = null;
 let loadingNewSrc = false;
+/** Monotonic token so a superseded load can never overwrite newer state. */
+let loadSeq = 0;
 
 function audio(): HTMLAudioElement {
   if (!el) {
@@ -199,7 +201,6 @@ function audio(): HTMLAudioElement {
     el.style.display = "none";
     if (typeof document !== "undefined") document.body.appendChild(el);
     el.preload = "auto";
-    el.crossOrigin = "anonymous";
   }
   return el;
 }
@@ -239,17 +240,20 @@ export const usePlayer = create<State>((set, get) => {
     }
   };
 
-  const load = async (track: Track, autoplay: boolean) => {
+  const load = async (track: Track, autoplay: boolean, retry = false) => {
     const a = audio();
+    const seq = ++loadSeq;
     set({ loading: true, error: null, position: 0, duration: track.duration || 0, lyrics: null, lyricsLoading: true });
     // Guard against 'ended' firing on the old src as we swap it out
     loadingNewSrc = true;
-    a.src = streamUrl(track.id);
+    const base = streamUrl(track.id, get().downloaded.includes(track.id));
+    a.src = retry ? `${base}${base.includes("?") ? "&" : "?"}r=${Date.now()}` : base;
     a.load();
     a.playbackRate = get().rate;
     a.volume = 0;
     try {
       await a.play();
+      if (seq !== loadSeq) return;
       loadingNewSrc = false;
       a.volume = effectiveVolume();
       set({ playing: true, loading: false });
@@ -268,7 +272,20 @@ export const usePlayer = create<State>((set, get) => {
       if ("mediaSession" in navigator) setMediaSession(track);
       if (!autoplay) a.pause();
     } catch (err) {
+      // A newer load owns the player now; this rejection is just the old src
+      // being swapped out.
+      if (seq !== loadSeq) return;
       loadingNewSrc = false;
+      if (!retry) {
+        // Transient CDN/upstream failures are the usual cause of "won't play".
+        // One automatic retry recovers them without a manual tap.
+        window.setTimeout(() => {
+          if (seq === loadSeq && usePlayer.getState().current?.id === track.id) {
+            void load(track, autoplay, true);
+          }
+        }, 400);
+        return;
+      }
       set({ playing: false, loading: false, lyricsLoading: false, error: "Could not play this track." });
       console.warn(err);
     }
@@ -334,12 +351,21 @@ export const usePlayer = create<State>((set, get) => {
 
     toggle: () => {
       const a = audio();
-      if (!get().current) return;
+      const current = get().current;
+      if (!current) return;
       if (a.paused) {
-        void a.play();
-        fadeTo(effectiveVolume());
-        set({ playing: true });
-        startTicker(tickerCb);
+        set({ loading: true, error: null });
+        a.play()
+          .then(() => {
+            fadeTo(effectiveVolume());
+            set({ playing: true, loading: false });
+            startTicker(tickerCb);
+          })
+          .catch(() => {
+            // The element may be sitting in a failed state (expired CDN URL,
+            // aborted range). Reload it from scratch once.
+            void load(current, true, true);
+          });
       } else {
         a.pause();
         set({ playing: false });
@@ -672,7 +698,7 @@ export const usePlayer = create<State>((set, get) => {
       }
       get().notify("Downloading…");
       try {
-        const res = await fetch(streamUrl(t.id));
+        const res = await fetch(streamUrl(t.id, true));
         if (!res.ok) throw new Error(String(res.status));
         // Consume the body so the service worker stores it in the audio cache.
         await res.blob();
@@ -740,7 +766,7 @@ if (typeof window !== "undefined") {
     const position = typeof saved.position === "number" && saved.position > 0 ? saved.position : 0;
 
     a.preload = "metadata";
-    a.src = streamUrl(current.id);
+    a.src = streamUrl(current.id, usePlayer.getState().downloaded.includes(current.id));
     a.load();
     a.volume = usePlayer.getState().muted ? 0 : Math.min(1, Math.max(0, usePlayer.getState().volume));
     a.playbackRate = usePlayer.getState().rate;

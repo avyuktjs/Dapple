@@ -48,12 +48,15 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\/api\/(stream|local\/stream)/,
+            // Explicit downloads only. Playback is deliberately left unmatched so
+            // the browser streams natively (a service worker in the middle of
+            // ranged media is a common source of stuck or endless buffering).
+            urlPattern: /\/api\/stream\/[^?]+\?(?:[^&]+&)*dl=1/,
             handler: "CacheFirst",
             options: {
-              cacheName: "sonora-audio",
+              cacheName: "dapple-audio-v2",
               rangeRequests: true,
-              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 90 },
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 90 },
               cacheableResponse: { statuses: [200] },
             },
           },

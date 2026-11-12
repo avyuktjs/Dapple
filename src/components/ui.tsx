@@ -30,19 +30,19 @@ function useAuthGate() {
 
 export async function downloadTrack(track: Track) {
   try {
-    const res = await fetch(streamUrl(track.id));
+    const res = await fetch(streamUrl(track.id, true));
     if (!res.ok) throw new Error("fetch failed");
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${track.artist} - ${track.title}.mp3`.replace(/[\\/:*?"<>|]+/g, "_");
+    a.download = `${track.artist} - ${track.title}.m4a`.replace(/[\\/:*?"<>|]+/g, "_");
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
   } catch {
-    window.open(streamUrl(track.id), "_blank");
+    window.open(streamUrl(track.id, true), "_blank");
   }
 }
 

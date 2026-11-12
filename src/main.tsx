@@ -23,3 +23,13 @@ createRoot(document.getElementById("root")!).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+// Audio caching moved to explicit downloads only. Drop the old playback cache,
+// which is keyed by URLs that no longer match and can hold hundreds of MB.
+try {
+  if (typeof caches !== "undefined" && !localStorage.getItem("dappleAudioCacheMigrated")) {
+    void caches.delete("sonora-audio").finally(() => localStorage.setItem("dappleAudioCacheMigrated", "1"));
+  }
+} catch {
+  // storage/cache unavailable — nothing to clean up
+}
