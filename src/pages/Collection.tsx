@@ -254,18 +254,19 @@ export default function CollectionPage() {
               <button
                 key={`fan-${c.id}`}
                 onClick={() => navigate(`/collection/artist/${c.id.split(":").pop()}`)}
-                className="group w-[140px] shrink-0 text-left transition-transform duration-200 hover:-translate-y-1 sm:w-[150px]"
+                className="group w-[140px] shrink-0 text-left sm:w-[150px]"
               >
-                <div className="relative overflow-hidden rounded-full">
+                <div className="relative overflow-hidden rounded-full ring-1 ring-white/10 transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-hover:ring-white/25 group-hover:shadow-[0_18px_40px_-18px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.04)]">
                   <Artwork
                     src={c.artwork}
                     alt={c.title}
-                    className="aspect-square w-full ring-1 ring-white/10 transition duration-500 ease-out group-hover:scale-[1.03]"
+                    className="aspect-square w-full transition duration-500 ease-out group-hover:scale-[1.08]"
                     rounded="rounded-full"
                   />
+                  <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-t from-black/35 via-transparent to-white/0 opacity-0 transition duration-300 group-hover:opacity-100" />
                 </div>
-                <p className="mt-2 truncate text-center text-[12.5px] font-medium">{c.title}</p>
-                <p className="truncate text-center text-[10.5px] text-mute">{c.subtitle ?? "Artist"}</p>
+                <p className="mt-2 truncate text-center text-[12.5px] font-medium text-white/90 transition-colors duration-300 group-hover:text-white">{c.title}</p>
+                <p className="truncate text-center text-[10.5px] text-mute transition-colors duration-300 group-hover:text-white/60">{c.subtitle ?? "Artist"}</p>
               </button>
             ))}
           </HScroller>
