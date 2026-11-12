@@ -709,23 +709,39 @@ if (typeof window !== "undefined") {
   const saved = LS.get<PersistedPlayerState | null>("playerState", null);
   if (saved && saved.current) {
     const a = audio();
+    const queue = Array.isArray(saved.queue) && saved.queue.length ? saved.queue : [saved.current];
+    let index = Math.max(0, Math.min(saved.index ?? 0, queue.length - 1));
+    // Keep current/index in sync: prefer the exact track that was playing.
+    const byId = queue.findIndex((t) => t && t.id === saved.current.id);
+    if (byId >= 0) index = byId;
+    const current = queue[index] ?? saved.current;
+    const position = typeof saved.position === "number" && saved.position > 0 ? saved.position : 0;
+
     a.preload = "metadata";
-    a.src = streamUrl(saved.current.id);
+    a.src = streamUrl(current.id);
     a.load();
-    if (saved.position) a.currentTime = saved.position;
     a.volume = usePlayer.getState().muted ? 0 : Math.min(1, Math.max(0, usePlayer.getState().volume));
     a.playbackRate = usePlayer.getState().rate;
+
+    const applyPosition = () => {
+      if (position > 0) {
+        try { a.currentTime = Math.min(position, Number.isFinite(a.duration) && a.duration > 0 ? a.duration : position); } catch {}
+      }
+    };
+    if (a.readyState >= 1) applyPosition();
+    else a.addEventListener("loadedmetadata", applyPosition, { once: true });
+
     usePlayer.setState({
-      current: saved.current,
-      queue: Array.isArray(saved.queue) && saved.queue.length ? saved.queue : [saved.current],
-      index: Math.max(0, Math.min(saved.index ?? 0, (saved.queue?.length ?? 1) - 1)),
+      current,
+      queue,
+      index,
       autoplayFrom: saved.autoplayFrom ?? null,
-      position: saved.position ?? 0,
-      duration: saved.current.duration || 0,
+      position,
+      duration: current.duration || 0,
       playing: false,
       loading: false,
     });
-    setMediaSession(saved.current);
+    setMediaSession(current);
   }
 
   // Persist the player state on change (debounced) so a refresh or a cold boot
