@@ -71,10 +71,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             >
               {({ isActive }) => (
                 <>
-                  <span className={`grid h-8 w-8 place-items-center rounded-xl transition-all duration-200 ${isActive ? "bg-white text-black shadow-[0_8px_18px_rgba(255,255,255,0.12)]" : "text-zinc-500 group-hover:text-zinc-200"}`}>
-                    <Icon size={17} strokeWidth={isActive ? 2.4 : 1.8} />
+                  <span className={`grid h-8 w-8 place-items-center rounded-xl transition-all duration-200 ${isActive ? "bg-accent/15 text-accent shadow-[inset_0_0_0_1px_rgba(170,186,255,0.25)]" : "text-zinc-500 group-hover:text-zinc-200"}`}>
+                    <Icon size={17} strokeWidth={isActive ? 2.2 : 1.8} />
                   </span>
-                  <span className={`mt-1 text-[9px] font-semibold tracking-wide ${isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-300"}`}>
+                  <span className={`mt-1 text-[9px] font-semibold tracking-wide ${isActive ? "text-accent" : "text-zinc-500 group-hover:text-zinc-300"}`}>
                     {label}
                   </span>
                 </>
@@ -140,10 +140,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           >
             {({ isActive }) => (
               <>
-                <span className={`grid h-8 w-11 place-items-center rounded-full transition-all duration-200 ${isActive ? "bg-white text-black shadow-[0_6px_16px_rgba(255,255,255,0.12)]" : "text-zinc-500"}`}>
-                  <Icon size={18} strokeWidth={isActive ? 2.4 : 1.8} />
+                <span className={`grid h-8 w-11 place-items-center rounded-full transition-all duration-200 ${isActive ? "bg-accent/15 text-accent shadow-[inset_0_0_0_1px_rgba(170,186,255,0.25)]" : "text-zinc-500"}`}>
+                  <Icon size={18} strokeWidth={isActive ? 2.2 : 1.8} />
                 </span>
-                <span className={isActive ? "text-white" : "text-zinc-500"}>{label}</span>
+                <span className={isActive ? "text-accent" : "text-zinc-500"}>{label}</span>
               </>
             )}
           </NavLink>
