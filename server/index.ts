@@ -351,8 +351,10 @@ async function resolveTrack(id: string): Promise<Track> {
 
 app.get("/api/health", async () => ({
   ok: true,
+  app: "Dapple",
   musicDir: "",
-  sources: ["jiosaavn"],
+  sources: ["dapple"],
+  upstream: "jiosaavn",
 }));
 
 app.get("/api/home", async () => {

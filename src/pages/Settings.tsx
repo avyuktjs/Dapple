@@ -82,7 +82,7 @@ function ClerkAccount() {
 
 export default function SettingsPage() {
   const { crossfade, crossfadeSeconds, setCrossfade, setCrossfadeSeconds, autoplay, setAutoplay, downloaded, setRate, setSleep } = usePlayer();
-  const [health, setHealth] = useState<{ ok: boolean; musicDir: string; sources: string[] } | null>(null);
+  const [health, setHealth] = useState<{ ok: boolean; app?: string; musicDir: string; sources: string[] } | null>(null);
   const [usage, setUsage] = useState<string>("—");
 
   useEffect(() => {
@@ -180,7 +180,7 @@ export default function SettingsPage() {
         </p>
         {health && (
           <p className="flex items-center gap-1.5 text-[11px] text-accent-2">
-            <Info size={12} /> API healthy · sources: {health.sources.join(", ")}
+            <Info size={12} /> API healthy · {health.app ?? "Dapple"}
           </p>
         )}
       </section>

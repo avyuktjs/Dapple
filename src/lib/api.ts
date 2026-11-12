@@ -65,7 +65,7 @@ export const api = {
     ),
 
   rescanLocal: () => json<{ count: number }>("/api/local/rescan", { method: "POST" }),
-  health: () => json<{ ok: boolean; musicDir: string; sources: string[] }>("/api/health"),
+  health: () => json<{ ok: boolean; app?: string; musicDir: string; sources: string[]; upstream?: string }>("/api/health"),
 };
 
 export const streamUrl = (id: string) => u(`/api/stream/${encodeURIComponent(id)}`);
