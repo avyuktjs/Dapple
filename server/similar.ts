@@ -11,12 +11,14 @@
  */
 import type { Track } from "../shared/types.ts";
 
-interface DeezerArtist { id: number; name: string }
+interface DeezerArtist { id: number; name: string; picture_medium?: string; picture?: string }
 interface DeezerSearchResponse { data?: DeezerArtist[] }
 interface DeezerRelatedResponse { data?: DeezerArtist[] }
 
+export interface DeezerRelatedArtist { name: string; picture?: string }
+
 const TTL = 30 * 60_000;
-const cache = new Map<string, { at: number; artists: DeezerArtist[] }>();
+const cache = new Map<string, { at: number; artists: DeezerRelatedArtist[] }>();
 
 const dzFetch = async <T,>(url: string): Promise<T | null> => {
   try {
@@ -31,12 +33,12 @@ const dzFetch = async <T,>(url: string): Promise<T | null> => {
   }
 };
 
-/** Related-artist names for a seed artist (Deezer's "radio" graph), or [] when unknown/niche. */
-export async function deezerRelatedArtists(seedName: string, limit = 6): Promise<string[]> {
+/** Related-artist names (+ Deezer pictures) for a seed artist, or [] when unknown/niche. */
+export async function deezerRelatedArtists(seedName: string, limit = 6): Promise<DeezerRelatedArtist[]> {
   const key = seedName.trim().toLowerCase();
   if (!key) return [];
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL) return hit.artists.slice(0, limit).map((a) => a.name);
+  if (hit && Date.now() - hit.at < TTL) return hit.artists.slice(0, limit);
   const search = await dzFetch<DeezerSearchResponse>(
     `https://api.deezer.com/search/artist?q=${encodeURIComponent(seedName)}&limit=1`,
   );
@@ -48,9 +50,12 @@ export async function deezerRelatedArtists(seedName: string, limit = 6): Promise
   const related = await dzFetch<DeezerRelatedResponse>(
     `https://api.deezer.com/artist/${id}/related?limit=${limit + 4}`,
   );
-  const artists = (related?.data ?? []).slice(0, limit + 4);
+  const artists = (related?.data ?? []).slice(0, limit + 4).map((a) => ({
+    name: a.name,
+    picture: a.picture_medium ?? a.picture,
+  }));
   cache.set(key, { at: Date.now(), artists });
-  return artists.slice(0, limit).map((a) => a.name);
+  return artists.slice(0, limit);
 }
 
 /** Resolve a Deezer-supplied artist name to a JioSaavn track's primary artistId (their catalog). */

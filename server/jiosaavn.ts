@@ -444,19 +444,32 @@ export const jiosaavn = {
     }
     if (id.startsWith("artist:")) {
       const aid = id.slice("artist:".length);
-      const [detail, pages, albumPages] = await Promise.allSettled([
+      const [detail, pages] = await Promise.allSettled([
         fetchJson(apiUrl("artist.getArtistPageDetails", { artistId: aid })),
         Promise.allSettled([0, 1, 2, 3].map((p) => fetchJson(apiUrl("artist.getArtistMoreSong", { artistId: aid, page: p })))),
-        Promise.allSettled(
-          // getArtistMoreAlbum returns HTTP 500 without web6dot0 params; rows carry `id` (not `albumid`) and more_info.song_count.
-          [0, 1, 2, 3, 4, 5].map((p) =>
-            fetchJson(apiUrl("artist.getArtistMoreAlbum", { artistId: aid, page: p, ctx: "web6dot0", api_version: 4 })),
-          ),
-        ),
       ]);
+      // Album pages: some edges serve empty shells for a given web/api_version combo —
+      // cascade until one actually returns rows (rows carry `id`, artistMap may live in more_info).
+      let albumPageRes: PromiseSettledResult<any>[] = [];
+      for (const { ctx, api_version } of [
+        { ctx: "web6dot0", api_version: 4 },
+        { ctx: "web6dot0", api_version: 5 },
+        { ctx: "web22dot0", api_version: 4 },
+      ]) {
+        const settled = await Promise.allSettled(
+          [0, 1, 2, 3, 4, 5].map((p) =>
+            fetchJson(apiUrl("artist.getArtistMoreAlbum", { artistId: aid, page: p, ctx, api_version })),
+          ),
+        );
+        const n = settled.reduce(
+          (acc, r) => acc + (r.status === "fulfilled" ? (r.value?.topAlbums?.albums?.length ?? 0) : 0),
+          0,
+        );
+        albumPageRes = settled;
+        if (n > 0) break;
+      }
       const data = detail.status === "fulfilled" ? detail.value : {};
       const pageRes = pages.status === "fulfilled" ? pages.value : [];
-      const albumPageRes = albumPages.status === "fulfilled" ? albumPages.value : [];
       const seenSongs = new Set<string>();
       const songs: JioSong[] = [];
       for (const res of pageRes) {

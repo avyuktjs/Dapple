@@ -193,7 +193,8 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
         Promise.all(seedNames.slice(0, 2).map((n) => lastfmSimilarArtists(n, 7))),
       ]).then(([deezerLists, lastfmLists]) => {
         const out = new Map<string, { name: string; bonus: number }>();
-        for (const name of deezerLists.flat()) {
+        for (const a of deezerLists.flat()) {
+          const name = typeof a === "string" ? a : a.name;
           const k = nameKey(name);
           if (seedNameSet.has(k) || out.has(k)) continue;
           out.set(k, { name, bonus: 80 });
@@ -525,23 +526,31 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
       if (!k || k === seedKey || lastfm.has(k)) continue;
       lastfm.set(k, { name: n, score: Math.round(75 + 15 * match) });
     }
+    const images = new Map<string, string>();
+    for (const { name: n, picture } of deezerLists.flat()) {
+      const k = nameKey(n);
+      if (k && picture && !images.has(k)) images.set(k, picture);
+    }
+    const withImage = (items: { name: string; score: number }[]) =>
+      items.map(({ name, score }) => ({ name, score, image: images.get(nameKey(name)) }));
     // Last.fm similarity is far better for niche artists; only let Deezer
     // pad the list when Last.fm runs dry.
-    if (lastfm.size >= 6) return [...lastfm.values()].sort((a, b) => b.score - a.score).slice(0, 12);
+    if (lastfm.size >= 6)
+      return withImage([...lastfm.values()].sort((a, b) => b.score - a.score)).slice(0, 12);
     const out = new Map(lastfm);
-    for (const n of deezerLists.flat()) {
+    for (const { name: n } of deezerLists.flat()) {
       const k = nameKey(n);
       if (!k || k === seedKey || out.has(k)) continue;
       out.set(k, { name: n, score: 70 });
     }
-    return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 12);
-  }).catch(() => [] as { name: string; score: number }[]);
+    return withImage([...out.values()].sort((a, b) => b.score - a.score)).slice(0, 12);
+  }).catch(() => [] as { name: string; score: number; image?: string }[]);
 
-  const similar = await withTimeout(similarPromise, 4000, [] as { name: string; score: number }[]);
+  const similar = await withTimeout(similarPromise, 4000, [] as { name: string; score: number; image?: string }[]);
   if (!similar.length) return [];
 
   const resolved = await Promise.all(
-    similar.map(async ({ name: n }) => {
+    similar.map(async ({ name: n, image }) => {
       try {
         const res = await withTimeout(jiosaavn.search(n), 3500, { tracks: [] as Track[], collections: [] } as any);
         const normA = (s: string) =>
@@ -558,11 +567,11 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
             const t = normA(c.title);
             return t.length > 0 && (t.includes(wanted) || wanted.includes(t));
           });
-        if (hit && hit.id !== seedId) return hit as Collection;
+        if (hit && hit.id !== seedId) return { ...(hit as Collection), artwork: image ?? (hit as Collection).artwork };
         // fallback: try resolve to id then minimal collection
         const id = await resolveJioSaavnArtistId(n, (q) => jiosaavn.search(q));
         if (!id || `jiosaavn:artist:${id}` === seedId) return null;
-        return { id: `jiosaavn:artist:${id}`, source: "jiosaavn", kind: "artist", title: n } as Collection;
+        return { id: `jiosaavn:artist:${id}`, source: "jiosaavn", kind: "artist", title: n, artwork: image } as Collection;
       } catch {
         return null;
       }

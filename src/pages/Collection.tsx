@@ -243,35 +243,6 @@ export default function CollectionPage() {
         </section>
       )}
 
-      {isArtist && (data.fansAlsoLike?.length ?? data.relatedArtists?.length ?? 0) > 0 && (
-        <section className="min-w-0">
-          <div className="mb-2.5 flex items-baseline justify-between px-1">
-            <h2 className="text-[15px] font-semibold tracking-tight">Fans also like</h2>
-            <p className="text-[10.5px] uppercase tracking-wider text-mute">{(data.fansAlsoLike ?? data.relatedArtists ?? []).length}</p>
-          </div>
-          <HScroller className="no-scrollbar -mx-2 flex gap-3 overflow-x-auto px-2 pb-2">
-            {(data.fansAlsoLike ?? data.relatedArtists ?? []).map((c) => (
-              <button
-                key={`fan-${c.id}`}
-                onClick={() => navigate(`/collection/artist/${c.id.split(":").pop()}`)}
-                className="group w-[140px] shrink-0 text-left sm:w-[150px]"
-              >
-                <div className="relative overflow-hidden rounded-full ring-1 ring-white/10 transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-hover:ring-white/25 group-hover:shadow-[0_18px_40px_-18px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.04)]">
-                  <Artwork
-                    src={c.artwork}
-                    alt={c.title}
-                    className="aspect-square w-full transition duration-500 ease-out group-hover:scale-[1.08]"
-                    rounded="rounded-full"
-                  />
-                  <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-t from-black/35 via-transparent to-white/0 opacity-0 transition duration-300 group-hover:opacity-100" />
-                </div>
-                <p className="mt-2 truncate text-center text-[12.5px] font-medium text-white/90 transition-colors duration-300 group-hover:text-white">{c.title}</p>
-                <p className="truncate text-center text-[10.5px] text-mute transition-colors duration-300 group-hover:text-white/60">{c.subtitle ?? "Artist"}</p>
-              </button>
-            ))}
-          </HScroller>
-        </section>
-      )}
       {!isArtist && (
         [
           { title: "Albums", items: data.albums ?? [] },
@@ -344,6 +315,37 @@ export default function CollectionPage() {
 
       {data.tracks.length === 0 && !(data.albums ?? []).length && !(data.eps ?? []).length && !(data.singles ?? []).length && (
         <Empty title="This collection is empty" />
+      )}
+
+      {/* Fans also like — last */}
+      {isArtist && (data.fansAlsoLike?.length ?? data.relatedArtists?.length ?? 0) > 0 && (
+        <section className="min-w-0">
+          <div className="mb-2.5 flex items-baseline justify-between px-1">
+            <h2 className="text-[15px] font-semibold tracking-tight">Fans also like</h2>
+            <p className="text-[10.5px] uppercase tracking-wider text-mute">{(data.fansAlsoLike ?? data.relatedArtists ?? []).length}</p>
+          </div>
+          <HScroller className="no-scrollbar -mx-2 flex gap-3 overflow-x-auto px-2 pb-2">
+            {(data.fansAlsoLike ?? data.relatedArtists ?? []).map((c) => (
+              <button
+                key={`fan-${c.id}`}
+                onClick={() => navigate(`/collection/artist/${c.id.split(":").pop()}`)}
+                className="group w-[140px] shrink-0 text-left sm:w-[150px]"
+              >
+                <div className="relative overflow-hidden rounded-full ring-1 ring-white/10 transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-hover:ring-white/25 group-hover:shadow-[0_18px_40px_-18px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.04)]">
+                  <Artwork
+                    src={c.artwork}
+                    alt={c.title}
+                    className="aspect-square w-full transition duration-500 ease-out group-hover:scale-[1.08]"
+                    rounded="rounded-full"
+                  />
+                  <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-t from-black/35 via-transparent to-white/0 opacity-0 transition duration-300 group-hover:opacity-100" />
+                </div>
+                <p className="mt-2 truncate text-center text-[12.5px] font-medium text-white/90 transition-colors duration-300 group-hover:text-white">{c.title}</p>
+                <p className="truncate text-center text-[10.5px] text-mute transition-colors duration-300 group-hover:text-white/60">{c.subtitle ?? "Artist"}</p>
+              </button>
+            ))}
+          </HScroller>
+        </section>
       )}
     </div>
   );
