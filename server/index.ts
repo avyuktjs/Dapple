@@ -4,7 +4,7 @@ import fastifyWebsocket from "@fastify/websocket";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
-import type { Track } from "../shared/types.ts";
+import type { Collection, Track } from "../shared/types.ts";
 import { jiosaavn } from "./jiosaavn.ts";
 import { deezerRelatedArtists, resolveJioSaavnArtistId } from "./similar.ts";
 import { lastfmSimilarArtists } from "./lastfm.ts";
@@ -16,6 +16,36 @@ const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
 
 await app.register(fastifyWebsocket);
+
+const TTL = <T>(ms: number) => {
+  const map = new Map<string, { at: number; val: T }>();
+  return {
+    get(k: string): T | undefined {
+      const hit = map.get(k);
+      if (!hit) return undefined;
+      if (Date.now() - hit.at > ms) { map.delete(k); return undefined; }
+      return hit.val;
+    },
+    set(k: string, val: T) { map.set(k, { at: Date.now(), val }); },
+  };
+};
+const searchCache = TTL<{ tracks: Track[]; collections: any[] }>(90_000);
+const homeCache = TTL<any>(120_000);
+const trackCache = TTL<Track>(10 * 60_000);
+const collectionCache = TTL<any>(5 * 60_000);
+const streamUrlCache = TTL<string>(20 * 60_000);
+
+const withTimeout = async <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> => {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<T>((resolve) => { t = setTimeout(() => resolve(fallback), ms); }),
+    ]);
+  } finally {
+    if (t) clearTimeout(t);
+  }
+};
 
 /**
  * Same-song match across re-uploads: exact, one is a whole-word prefix of the
@@ -358,8 +388,12 @@ app.get("/api/health", async () => ({
 }));
 
 app.get("/api/home", async () => {
+  const cached = homeCache.get("home");
+  if (cached) return cached;
   try {
-    return await jiosaavn.home();
+    const data = await jiosaavn.home();
+    homeCache.set("home", data);
+    return data;
   } catch {
     return { sections: [], playlists: [], localCount: 0 };
   }
@@ -375,7 +409,7 @@ async function lyricsSearchTracks(q: string): Promise<Track[]> {
     url.searchParams.set("q", query);
     const res = await fetch(url, {
       headers: { "user-agent": "Dapple/0.1 (self-hosted music player)" },
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(4_000),
     });
     if (!res.ok) return [];
     const hits = (await res.json()) as Array<{
@@ -385,34 +419,43 @@ async function lyricsSearchTracks(q: string): Promise<Track[]> {
       syncedLyrics?: string | null;
     }>;
     const qLower = query.toLowerCase();
-    const out: Track[] = [];
+    const candidates: { title: string; artist: string }[] = [];
     const seen = new Set<string>();
-    for (const hit of hits.slice(0, 12)) {
+    for (const hit of hits.slice(0, 10)) {
       const title = (hit.trackName ?? "").trim();
       const artist = (hit.artistName ?? "").trim();
       if (!title || !artist) continue;
       const lyricsText = `${hit.plainLyrics ?? ""}\n${(hit.syncedLyrics ?? "").replace(/\[[^\]]*\]/g, " ")}`.toLowerCase();
-      // prefer hits where the query appears in lyrics text when available
       if (lyricsText.trim() && !lyricsText.includes(qLower)) continue;
       const key = `${normMatch(title)}|${normMatch(artist)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      try {
-        const found = await jiosaavn.search(`${title} ${artist}`);
-        const wantTitle = normMatch(title);
-        const wantArtist = normMatch(artist).split(" ")[0] ?? "";
-        const match = (found.tracks ?? []).find((t) => {
-          const tt = normMatch(t.title);
-          const ta = normMatch(t.artist);
-          return tt && wantTitle && (tt === wantTitle || tt.includes(wantTitle) || wantTitle.includes(tt)) && (!wantArtist || ta.includes(wantArtist));
-        }) ?? found.tracks?.[0];
-        if (match && !out.some((t) => t.id === match.id || sameSong(normMatch(t.title), normMatch(match.title)))) {
-          out.push(match);
-          if (out.length >= 8) break;
+      candidates.push({ title, artist });
+      if (candidates.length >= 6) break;
+    }
+    if (!candidates.length) return [];
+    const resolved = await Promise.all(
+      candidates.map(async ({ title, artist }) => {
+        try {
+          const found = await jiosaavn.search(`${title} ${artist}`);
+          const wantTitle = normMatch(title);
+          const wantArtist = normMatch(artist).split(" ")[0] ?? "";
+          return (found.tracks ?? []).find((t) => {
+            const tt = normMatch(t.title);
+            const ta = normMatch(t.artist);
+            return tt && wantTitle && (tt === wantTitle || tt.includes(wantTitle) || wantTitle.includes(tt)) && (!wantArtist || ta.includes(wantArtist));
+          }) ?? found.tracks?.[0] ?? null;
+        } catch {
+          return null;
         }
-      } catch {
-        /* ignore individual lookup failures */
-      }
+      }),
+    );
+    const out: Track[] = [];
+    for (const match of resolved) {
+      if (!match) continue;
+      if (out.some((t) => t.id === match.id || sameSong(normMatch(t.title), normMatch(match.title)))) continue;
+      out.push(match);
+      if (out.length >= 8) break;
     }
     return out;
   } catch {
@@ -423,41 +466,119 @@ async function lyricsSearchTracks(q: string): Promise<Track[]> {
 app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
   const q = (req.query.q ?? "").trim();
   if (!q) return { tracks: [], collections: [] };
+  const cacheKey = q.toLowerCase();
+  const cached = searchCache.get(cacheKey);
+  if (cached) return cached;
   try {
-    const [base, lyricMatches] = await Promise.all([
-      jiosaavn.search(q).catch(() => ({ tracks: [] as Track[], collections: [] })),
-      lyricsSearchTracks(q),
-    ]);
-    if (!lyricMatches.length) return base;
-    const seenIds = new Set(base.tracks.map((t) => t.id));
-    const seenTitles = base.tracks.map((t) => normTitle(t.title)).filter(Boolean);
-    const merged = [...base.tracks];
-    for (const t of lyricMatches) {
-      const nt = normTitle(t.title);
-      if (seenIds.has(t.id)) continue;
-      if (nt && seenTitles.some((s) => sameSong(s, nt))) continue;
-      seenIds.add(t.id);
-      if (nt) seenTitles.push(nt);
-      merged.push(t);
+    const basePromise = jiosaavn.search(q).catch(() => ({ tracks: [] as Track[], collections: [] }));
+    // Keep normal searches snappy: allow lyrics matching, but don't let it stall results for long.
+    const lyricsPromise = withTimeout(lyricsSearchTracks(q), 4500, [] as Track[]);
+    const [base, lyricMatches] = await Promise.all([basePromise, lyricsPromise]);
+    let result = base;
+    if (lyricMatches.length) {
+      const seenIds = new Set(base.tracks.map((t) => t.id));
+      const seenTitles = base.tracks.map((t) => normTitle(t.title)).filter(Boolean);
+      const merged = [...base.tracks];
+      for (const t of lyricMatches) {
+        const nt = normTitle(t.title);
+        if (seenIds.has(t.id)) continue;
+        if (nt && seenTitles.some((s) => sameSong(s, nt))) continue;
+        seenIds.add(t.id);
+        if (nt) seenTitles.push(nt);
+        merged.push(t);
+      }
+      result = { ...base, tracks: merged };
     }
-    return { ...base, tracks: merged };
+    searchCache.set(cacheKey, result);
+    return result;
   } catch {
     return { tracks: [], collections: [] };
   }
 });
 
 app.get<{ Params: Id }>("/api/tracks/:id", async (req, reply) => {
+  const id = req.params.id;
+  const cached = trackCache.get(id);
+  if (cached) return cached;
   try {
-    return await resolveTrack(req.params.id);
+    const track = await resolveTrack(id);
+    trackCache.set(id, track);
+    return track;
   } catch {
     return reply.code(404).send({ error: "not_found" });
   }
 });
 
+async function artistRelatedCollections(name: string, seedId: string): Promise<Collection[]> {
+  const seedName = name.trim();
+  if (!seedName) return [];
+  const nameKey = (s: string) => s.trim().toLowerCase();
+  const seedKey = nameKey(seedName);
+
+  const similarPromise = Promise.all([
+    Promise.all([seedName].map((n) => deezerRelatedArtists(n, 10))),
+    Promise.all([seedName].map((n) => lastfmSimilarArtists(n, 10))),
+  ]).then(([deezerLists, lastfmLists]) => {
+    const out = new Map<string, { name: string; score: number }>();
+    for (const n of deezerLists.flat()) {
+      const k = nameKey(n);
+      if (!k || k === seedKey || out.has(k)) continue;
+      out.set(k, { name: n, score: 80 });
+    }
+    for (const { name: n, match } of lastfmLists.flat()) {
+      const k = nameKey(n);
+      if (!k || k === seedKey) continue;
+      const score = Math.round(75 + 15 * match);
+      const prev = out.get(k);
+      if (!prev || prev.score < score) out.set(k, { name: n, score });
+    }
+    return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 12);
+  }).catch(() => [] as { name: string; score: number }[]);
+
+  const similar = await withTimeout(similarPromise, 4000, [] as { name: string; score: number }[]);
+  if (!similar.length) return [];
+
+  const resolved = await Promise.all(
+    similar.map(async ({ name: n }) => {
+      try {
+        const res = await withTimeout(jiosaavn.search(n), 3500, { tracks: [] as Track[], collections: [] } as any);
+        const artistCol = (res.collections ?? []).find((c: any) => c.kind === "artist");
+        if (artistCol && artistCol.id !== seedId) return artistCol as Collection;
+        // fallback: try resolve to id then minimal collection
+        const id = await resolveJioSaavnArtistId(n, (q) => jiosaavn.search(q));
+        if (!id || `jiosaavn:artist:${id}` === seedId) return null;
+        return { id: `jiosaavn:artist:${id}`, source: "jiosaavn", kind: "artist", title: n } as Collection;
+      } catch {
+        return null;
+      }
+    }),
+  );
+
+  const out: Collection[] = [];
+  const seen = new Set<string>([seedId]);
+  for (const c of resolved) {
+    if (!c || seen.has(c.id)) continue;
+    seen.add(c.id);
+    out.push(c);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
 app.get<{ Params: { id: string } }>("/api/collections/:id", async (req, reply) => {
   const id = req.params.id;
+  const cached = collectionCache.get(id);
+  if (cached) return cached;
   try {
-    if (id.startsWith("jiosaavn:")) return await jiosaavn.collection(id.slice("jiosaavn:".length));
+    if (id.startsWith("jiosaavn:")) {
+      let data = await jiosaavn.collection(id.slice("jiosaavn:".length));
+      if (data.kind === "artist") {
+        const related = await artistRelatedCollections(data.title, data.id);
+        data = { ...data, relatedArtists: related, fansAlsoLike: related };
+      }
+      collectionCache.set(id, data);
+      return data;
+    }
     return reply.code(404).send({ error: "not_found" });
   } catch (err) {
     return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
@@ -471,7 +592,11 @@ app.get<{ Params: Id }>("/api/stream/:id", async (req, reply) => {
 
   if (!id.startsWith("jiosaavn:")) return reply.code(400).send({ error: "unknown_source" });
   try {
-    const upstreamUrl = await jiosaavn.streamUrl(id.slice("jiosaavn:".length));
+    let upstreamUrl = streamUrlCache.get(id);
+    if (!upstreamUrl) {
+      upstreamUrl = await jiosaavn.streamUrl(id.slice("jiosaavn:".length));
+      streamUrlCache.set(id, upstreamUrl);
+    }
     const upstream = await fetch(upstreamUrl, {
       headers: range ? { range } : {},
       redirect: "follow",

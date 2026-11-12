@@ -47,6 +47,10 @@ export interface CollectionDetail extends Collection {
   albums?: Collection[];
   eps?: Collection[];
   singles?: Collection[];
+  appearsOn?: Collection[];
+  thisIs?: Track[];
+  relatedArtists?: Collection[];
+  fansAlsoLike?: Collection[];
   meta?: {
     followers?: number;
     language?: string;

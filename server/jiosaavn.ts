@@ -292,17 +292,20 @@ export const jiosaavn = {
   },
 
   search: async (query: string): Promise<{ tracks: Track[]; collections: Collection[] }> => {
-    const [songsRes, albumsRes, playlistsRes, artistsRes] = await Promise.allSettled([
-      fetchJson(apiUrl("search.getResults", { q: query, p: 1, n: 20, ctx: "web6dot0", api_version: 4 })),
-      fetchJson(apiUrl("search.getAlbumResults", { q: query, p: 1, n: 12, ctx: "web6dot0", api_version: 4 })),
-      fetchJson(apiUrl("search.getPlaylistResults", { q: query, p: 1, n: 12, ctx: "web6dot0", api_version: 4 })),
-      fetchJson(apiUrl("search.getArtistResults", { q: query, p: 1, n: 8, ctx: "web6dot0", api_version: 4 })),
+    const [songsRes, songsRes2, albumsRes, albumsRes2, playlistsRes, artistsRes] = await Promise.allSettled([
+      fetchJson(apiUrl("search.getResults", { q: query, p: 1, n: 30, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getResults", { q: query, p: 2, n: 30, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getAlbumResults", { q: query, p: 1, n: 20, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getAlbumResults", { q: query, p: 2, n: 20, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getPlaylistResults", { q: query, p: 1, n: 15, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getArtistResults", { q: query, p: 1, n: 10, ctx: "web6dot0", api_version: 4 })),
     ]);
 
     const tracks: Track[] = [];
     const byKey = new Map<string, { index: number; albumLen: number }>();
-    if (songsRes.status === "fulfilled") {
-      const results = songsRes.value?.results ?? [];
+    for (const sr of [songsRes, songsRes2]) {
+      if (sr.status !== "fulfilled") continue;
+      const results = sr.value?.results ?? [];
       for (const r of results) {
         const song = searchResultToSong(r);
         const track = toTrack(song);
@@ -327,14 +330,21 @@ export const jiosaavn = {
     }
 
     const collections: Collection[] = [];
-    if (albumsRes.status === "fulfilled") {
-      for (const r of albumsRes.value?.results ?? []) collections.push(mapAlbumCollection(r));
+    const seenCollectionIds = new Set<string>();
+    const addCollection = (c: Collection) => {
+      if (seenCollectionIds.has(c.id)) return;
+      seenCollectionIds.add(c.id);
+      collections.push(c);
+    };
+    for (const ar of [albumsRes, albumsRes2]) {
+      if (ar.status !== "fulfilled") continue;
+      for (const r of ar.value?.results ?? []) addCollection(mapAlbumCollection(r));
     }
     if (playlistsRes.status === "fulfilled") {
-      for (const r of playlistsRes.value?.results ?? []) collections.push(mapPlaylistCollection(r));
+      for (const r of playlistsRes.value?.results ?? []) addCollection(mapPlaylistCollection(r));
     }
     if (artistsRes.status === "fulfilled") {
-      for (const r of artistsRes.value?.results ?? []) collections.push(mapArtistCollection(r));
+      for (const r of artistsRes.value?.results ?? []) addCollection(mapArtistCollection(r));
     }
     return { tracks, collections };
   },
@@ -436,10 +446,10 @@ export const jiosaavn = {
       const aid = id.slice("artist:".length);
       const [detail, pages, albumPages] = await Promise.allSettled([
         fetchJson(apiUrl("artist.getArtistPageDetails", { artistId: aid })),
-        Promise.allSettled([0, 1, 2, 3, 4].map((p) => fetchJson(apiUrl("artist.getArtistMoreSong", { artistId: aid, page: p })))),
+        Promise.allSettled([0, 1, 2, 3].map((p) => fetchJson(apiUrl("artist.getArtistMoreSong", { artistId: aid, page: p })))),
         Promise.allSettled(
           // getArtistMoreAlbum returns HTTP 500 without web6dot0 params; rows carry `id` (not `albumid`) and more_info.song_count.
-          [0, 1, 2, 3, 4, 5, 6, 7, 8].map((p) =>
+          [0, 1, 2, 3, 4, 5].map((p) =>
             fetchJson(apiUrl("artist.getArtistMoreAlbum", { artistId: aid, page: p, ctx: "web6dot0", api_version: 4 })),
           ),
         ),
@@ -462,16 +472,13 @@ export const jiosaavn = {
       if (!songs.length) for (const s of data?.topSongs?.songs ?? []) songs.push(s);
 
       const albums: Collection[] = [];
+      const appearsOn: Collection[] = [];
       const byAlbumId = new Set<string>();
-      const pushAlbum = (a: any) => {
+      const byAppearsId = new Set<string>();
+      const toAlbumCollection = (a: any): Collection | null => {
         const key = a?.albumid ?? a?.id;
-        if (!key || byAlbumId.has(key)) return;
-        const primaries = (a.more_info?.artistMap?.primary_artists ?? []).map((x: any) => String(x?.id ?? ""));
-        const hashLead = String((a.artistHash?.music ?? [])[0]?.[1] ?? "") === aid;
-        const isLead = primaries.length ? primaries.includes(aid) : hashLead;
-        if (!isLead) return;
-        byAlbumId.add(key);
-        albums.push({
+        if (!key) return null;
+        return {
           id: `jiosaavn:album:${key}`,
           source: "jiosaavn",
           kind: "album",
@@ -479,12 +486,38 @@ export const jiosaavn = {
           subtitle: a.year ? `${a.year}` : undefined,
           artwork: art(a.image ?? a.imageUrl),
           trackCount: Number(a.more_info?.song_count ?? a.song_count ?? a.numSongs) || undefined,
-        });
+        };
+      };
+      const pushAlbum = (a: any, trustSource = false) => {
+        const key = a?.albumid ?? a?.id;
+        if (!key) return;
+        const primaries = (a.more_info?.artistMap?.primary_artists ?? []).map((x: any) => String(x?.id ?? ""));
+        const allArtists = [
+          ...(a.more_info?.artistMap?.primary_artists ?? []),
+          ...(a.more_info?.artistMap?.featured_artists ?? []),
+          ...(a.more_info?.artistMap?.artists ?? []),
+        ].map((x: any) => String(x?.id ?? "")).filter(Boolean);
+        const hashLead = String((a.artistHash?.music ?? [])[0]?.[1] ?? "") === aid;
+        const appears = allArtists.includes(aid);
+        const isLead = primaries.length ? primaries.includes(aid) : (hashLead || (trustSource && (appears || !primaries.length)));
+        if (isLead) {
+          if (byAlbumId.has(key)) return;
+          byAlbumId.add(key);
+          const col = toAlbumCollection(a);
+          if (col) albums.push(col);
+          return;
+        }
+        // Featuring / appears-on: include when artist appears in credits
+        if (appears && !byAlbumId.has(key) && !byAppearsId.has(key)) {
+          byAppearsId.add(key);
+          const col = toAlbumCollection(a);
+          if (col) appearsOn.push(col);
+        }
       };
       for (const a of data?.topAlbums?.albums ?? []) pushAlbum(a);
       for (const ap of albumPageRes) {
         if (ap.status !== "fulfilled") continue;
-        for (const a of ap.value?.topAlbums?.albums ?? []) pushAlbum(a);
+        for (const a of ap.value?.topAlbums?.albums ?? []) pushAlbum(a, true);
       }
 
       const splitBy = 7;
@@ -497,9 +530,14 @@ export const jiosaavn = {
         else if (n < splitBy) eps.push(c);
         else full.push(c);
       }
-      full.sort((x, y) => (parseInt(y.subtitle ?? "0") || 0) - (parseInt(x.subtitle ?? "0") || 0));
-      eps.sort((x, y) => (parseInt(y.subtitle ?? "0") || 0) - (parseInt(x.subtitle ?? "0") || 0));
-      singles.sort((x, y) => (parseInt(y.subtitle ?? "0") || 0) - (parseInt(x.subtitle ?? "0") || 0));
+      const byYearDesc = (x: Collection, y: Collection) => (parseInt(y.subtitle ?? "0") || 0) - (parseInt(x.subtitle ?? "0") || 0);
+      full.sort(byYearDesc);
+      eps.sort(byYearDesc);
+      singles.sort(byYearDesc);
+      appearsOn.sort(byYearDesc);
+
+      const topTracks = songs.map(toTrack);
+      const thisIs = topTracks.slice(0, 12);
 
       return {
         id: `jiosaavn:artist:${aid}`,
@@ -508,16 +546,18 @@ export const jiosaavn = {
         title: decode(data?.name ?? "Artist"),
         subtitle: data?.subtitle ? decode(data.subtitle) : undefined,
         artwork: art(data?.image),
-        tracks: songs.map(toTrack),
+        tracks: topTracks,
         albums: full,
         eps,
         singles,
+        appearsOn: appearsOn.slice(0, 24),
+        thisIs,
         meta: {
           followers: Number(data?.follower_count) || undefined,
           language: data?.dominantLanguage ? decode(data.dominantLanguage) : undefined,
           verified: !!data?.isVerified,
         },
-        trackCount: songs.length,
+        trackCount: topTracks.length,
       };
     }
     throw new Error("unknown_collection");

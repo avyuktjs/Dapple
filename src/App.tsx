@@ -1,15 +1,17 @@
+import { Suspense, lazy } from "react";
 import { Routes, Route } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { usePlayer } from "./lib/store";
-import HomePage from "./pages/Home";
-import SearchPage from "./pages/Search";
-import LibraryPage from "./pages/Library";
-import PlayerPage from "./pages/Player";
-import CollectionPage from "./pages/Collection";
-import PlaylistPage from "./pages/Playlist";
-import RoomPage from "./pages/Room";
-import SettingsPage from "./pages/Settings";
+
+const HomePage = lazy(() => import("./pages/Home"));
+const SearchPage = lazy(() => import("./pages/Search"));
+const LibraryPage = lazy(() => import("./pages/Library"));
+const PlayerPage = lazy(() => import("./pages/Player"));
+const CollectionPage = lazy(() => import("./pages/Collection"));
+const PlaylistPage = lazy(() => import("./pages/Playlist"));
+const RoomPage = lazy(() => import("./pages/Room"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
 
 function Toast() {
   const toast = usePlayer((s) => s.toast);
@@ -23,23 +25,29 @@ function Toast() {
   );
 }
 
+function PageFallback() {
+  return <div className="mx-auto max-w-3xl px-1 py-8 text-[13px] text-white/40">Loading…</div>;
+}
+
 export default function App() {
   return (
     <Layout>
       <ScrollToTop />
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/search" element={<SearchPage />} />
-        <Route path="/library" element={<LibraryPage />} />
-        <Route path="/collection/:id" element={<CollectionPage />} />
-        <Route path="/collection/:type/:id" element={<CollectionPage />} />
-        <Route path="/playlist/:id" element={<PlaylistPage />} />
-        <Route path="/player/:id" element={<PlayerPage />} />
-        <Route path="/room" element={<RoomPage />} />
-        <Route path="/room/:code" element={<RoomPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="*" element={<HomePage />} />
-      </Routes>
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="/library" element={<LibraryPage />} />
+          <Route path="/collection/:id" element={<CollectionPage />} />
+          <Route path="/collection/:type/:id" element={<CollectionPage />} />
+          <Route path="/playlist/:id" element={<PlaylistPage />} />
+          <Route path="/player/:id" element={<PlayerPage />} />
+          <Route path="/room" element={<RoomPage />} />
+          <Route path="/room/:code" element={<RoomPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="*" element={<HomePage />} />
+        </Routes>
+      </Suspense>
       <Toast />
     </Layout>
   );
