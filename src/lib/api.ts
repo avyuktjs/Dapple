@@ -7,8 +7,14 @@ import type {
   Track,
 } from "../../shared/types";
 
+const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") ?? "";
+
+function u(path: string) {
+  return `${API_BASE}${path}`;
+}
+
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(u(url), {
     ...init,
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
   });
@@ -62,4 +68,4 @@ export const api = {
   health: () => json<{ ok: boolean; musicDir: string; sources: string[] }>("/api/health"),
 };
 
-export const streamUrl = (id: string) => `/api/stream/${encodeURIComponent(id)}`;
+export const streamUrl = (id: string) => u(`/api/stream/${encodeURIComponent(id)}`);
