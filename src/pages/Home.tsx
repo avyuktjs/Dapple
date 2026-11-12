@@ -14,7 +14,7 @@ import {
 import type { Collection, Track } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
-import { Artwork, HScroller, Skeleton } from "../components/ui";
+import { Artwork, DragScroller, HScroller, Skeleton } from "../components/ui";
 
 interface HomeData {
   sections: { id: string; title: string; tracks: Track[] }[];
@@ -164,7 +164,7 @@ export default function HomePage() {
         </div>
 
         {/* Language mood chips */}
-        <div className="relative z-10 flex gap-2 overflow-x-auto px-7 pb-7 no-scrollbar md:px-10 md:pb-10">
+        <DragScroller className="relative z-10 flex cursor-grab select-none gap-2 overflow-x-auto px-7 pb-7 no-scrollbar active:cursor-grabbing md:px-10 md:pb-10">
           {orderedLangs.map((lang) => (
             <button
               key={lang}
@@ -174,7 +174,7 @@ export default function HomePage() {
               {lang}
             </button>
           ))}
-        </div>
+        </DragScroller>
       </section>
 
       {/* ── Recently played ── */}
@@ -183,7 +183,7 @@ export default function HomePage() {
           <SectionLabel
             icon={<Clock size={15} />}
             title="Recently played"
-            action={() => navigate("/library")}
+            action={() => navigate("/library?tab=history")}
           />
           <HScroller className="no-scrollbar -mx-4 mt-4 flex gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
             {recentTracks.map((track, i) => (
@@ -319,10 +319,11 @@ function TrackCard({
       className="group w-[140px] shrink-0 text-left sm:w-[156px]"
     >
       <div className="relative overflow-hidden rounded-xl" style={{ aspectRatio: "1" }}>
-        <Artwork src={track.artwork} alt={track.title} className="h-full w-full" rounded="rounded-none" />
-        <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-          <div className="grid h-10 w-10 place-items-center rounded-full bg-white text-black shadow-xl">
-            <Play size={16} fill="currentColor" />
+        <Artwork src={track.artwork} alt={track.title} className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.03]" rounded="rounded-none" />
+        <div className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <div className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/35 text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
+            <Play size={18} fill="currentColor" className="ml-0.5" />
           </div>
         </div>
       </div>
@@ -415,12 +416,13 @@ function PlaylistCard({
         <Artwork
           src={playlist.artwork}
           alt={playlist.title}
-          className="h-full w-full transition-transform duration-300 group-hover:scale-105"
+          className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.03]"
           rounded="rounded-none"
         />
-        <div className="absolute inset-0 flex items-end justify-end rounded-xl bg-gradient-to-t from-black/60 via-transparent to-transparent p-2.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-          <div className="grid h-9 w-9 place-items-center rounded-full bg-white text-black shadow-xl">
-            <Play size={15} fill="currentColor" />
+        <div className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <div className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/35 text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
+            <Play size={18} fill="currentColor" className="ml-0.5" />
           </div>
         </div>
       </div>

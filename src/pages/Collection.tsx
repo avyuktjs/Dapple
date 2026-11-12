@@ -161,16 +161,17 @@ export default function CollectionPage() {
                   onClick={() => navigate(`/collection/album/${c.id.split(":").pop()}`)}
                   className="group w-[150px] shrink-0 text-left transition-transform duration-200 hover:-translate-y-1 md:w-[164px]"
                 >
-                  <div className="relative">
+                  <div className="relative overflow-hidden rounded-xl">
                     <Artwork
                       src={c.artwork}
                       alt={c.title}
-                      className="aspect-square w-full ring-1 ring-white/10 transition group-hover:brightness-110"
+                      className="aspect-square w-full ring-1 ring-white/10 transition duration-500 ease-out group-hover:scale-[1.03]"
                       rounded="rounded-xl"
                     />
-                    <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition group-hover:opacity-100">
-                      <span className="grid h-11 w-11 place-items-center rounded-full bg-black/45 ring-1 ring-white/20 backdrop-blur transition group-hover:scale-105">
-                        <Play size={18} fill="white" className="ml-0.5 translate-x-[1px] text-white" />
+                    <span className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
+                    <span className="pointer-events-none absolute inset-0 grid place-items-center">
+                      <span className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/35 text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
+                        <Play size={18} fill="currentColor" className="ml-0.5" />
                       </span>
                     </span>
                   </div>

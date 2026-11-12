@@ -358,39 +358,47 @@ function QueuePanel({
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
-  const dragRef = useRef<number | null>(null);
+  const dragFromRef = useRef<number | null>(null);
+  const overRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (dragIndex === null) return;
     const onMove = (e: PointerEvent) => {
       const els = document.elementsFromPoint(e.clientX, e.clientY);
+      let next: number | null = null;
       for (const el of els) {
         const row = (el as HTMLElement).closest?.("[data-qi]") as HTMLElement | null;
         if (row?.dataset.qi !== undefined) {
-          setOverIndex(Number(row.dataset.qi));
-          return;
+          next = Number(row.dataset.qi);
+          break;
         }
       }
-      setOverIndex(null);
+      overRef.current = next;
+      setOverIndex(next);
     };
-    const onEnd = () => {
-      const from = dragRef.current;
-      if (from != null && overIndex != null && overIndex !== from) {
-        moveInQueue(from, overIndex);
+    const finish = () => {
+      const from = dragFromRef.current;
+      const to = overRef.current;
+      if (from != null && to != null && from !== to) {
+        moveInQueue(from, to);
       }
-      dragRef.current = null;
+      dragFromRef.current = null;
+      overRef.current = null;
       setDragIndex(null);
       setOverIndex(null);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
     };
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onEnd, { once: true });
-    window.addEventListener("pointercancel", onEnd, { once: true });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
     return () => {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onEnd);
-      window.removeEventListener("pointercancel", onEnd);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
     };
-  }, [dragIndex, overIndex, moveInQueue]);
+  }, [dragIndex, moveInQueue]);
 
   return (
     <div className="flex h-full flex-col">
@@ -487,7 +495,8 @@ function QueuePanel({
                     aria-label="Drag to reorder"
                     onPointerDown={(e) => {
                       e.preventDefault();
-                      dragRef.current = i;
+                      dragFromRef.current = i;
+                      overRef.current = i;
                       setDragIndex(i);
                       setOverIndex(i);
                     }}

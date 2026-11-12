@@ -69,8 +69,9 @@ export function Artwork({
         loading={eager ? "eager" : "lazy"}
         decoding="async"
         referrerPolicy="no-referrer"
+        draggable={false}
         onError={() => setFailed(true)}
-        className={`${rounded} object-cover ${className}`}
+        className={`${rounded} select-none object-cover ${className}`}
       />
     );
   }
@@ -183,9 +184,84 @@ export function MediaCard({ item, onOpen }: { item: Collection; onOpen: () => vo
   );
 }
 
-export function Shelf({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+function useDragScroll() {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef({ active: false, startX: 0, scrollLeft: 0, moved: false, pid: -1, suppressUntil: 0 });
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const el = ref.current;
+    if (!el) return;
+    drag.current = { active: true, startX: e.clientX, scrollLeft: el.scrollLeft, moved: false, pid: e.pointerId, suppressUntil: 0 };
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = drag.current;
+    const el = ref.current;
+    if (!s.active || !el) return;
+    const dx = e.clientX - s.startX;
+    if (!s.moved && Math.abs(dx) > 6) {
+      s.moved = true;
+      try { el.setPointerCapture(s.pid); } catch {}
+      el.style.cursor = "grabbing";
+      el.style.userSelect = "none";
+    }
+    if (s.moved) {
+      el.scrollLeft = s.scrollLeft - dx;
+      e.preventDefault();
+    }
+  };
+  const end = () => {
+    const s = drag.current;
+    const el = ref.current;
+    if (!s.active) return;
+    if (s.moved && el) {
+      try { el.releasePointerCapture(s.pid); } catch {}
+      el.style.cursor = "";
+      el.style.userSelect = "";
+      s.suppressUntil = Date.now() + 150;
+    }
+    s.active = false;
+    s.moved = false;
+  };
+  const onClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (drag.current.suppressUntil > Date.now()) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  return { ref, onPointerDown, onPointerMove, onPointerUp: end, onPointerCancel: end, onClickCapture };
+}
+
+export function DragScroller({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  const drag = useDragScroll();
   return (
-    <div className={`no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1 ${className}`}>
+    <div
+      ref={drag.ref}
+      onPointerDown={drag.onPointerDown}
+      onPointerMove={drag.onPointerMove}
+      onPointerUp={drag.onPointerUp}
+      onPointerCancel={drag.onPointerCancel}
+      onClickCapture={drag.onClickCapture}
+      className={className}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function Shelf({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  const drag = useDragScroll();
+  return (
+    <div
+      ref={drag.ref}
+      onPointerDown={drag.onPointerDown}
+      onPointerMove={drag.onPointerMove}
+      onPointerUp={drag.onPointerUp}
+      onPointerCancel={drag.onPointerCancel}
+      onClickCapture={drag.onClickCapture}
+      className={`no-scrollbar -mx-1 flex cursor-grab gap-3 overflow-x-auto px-1 pb-1 active:cursor-grabbing ${className}`}
+    >
       {children}
     </div>
   );
@@ -202,11 +278,19 @@ export function HScroller({
   action?: React.ReactNode;
   className?: string;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * 420, behavior: "smooth" });
+  const drag = useDragScroll();
+  const scroll = (dir: number) => drag.ref.current?.scrollBy({ left: dir * 420, behavior: "smooth" });
   if (!title) {
     return (
-      <div ref={ref} className={className}>
+      <div
+        ref={drag.ref}
+        onPointerDown={drag.onPointerDown}
+        onPointerMove={drag.onPointerMove}
+        onPointerUp={drag.onPointerUp}
+        onPointerCancel={drag.onPointerCancel}
+        onClickCapture={drag.onClickCapture}
+        className={`cursor-grab select-none active:cursor-grabbing ${className}`}
+      >
         {children}
       </div>
     );
@@ -221,7 +305,15 @@ export function HScroller({
           <button onClick={() => scroll(1)} className="grid h-7 w-7 place-items-center rounded-full text-mute hover:bg-white/5 hover:text-white" aria-label="Scroll right"><ChevronRight size={16} /></button>
         </div>
       </div>
-      <div ref={ref} className={`no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1 ${className}`}>
+      <div
+        ref={drag.ref}
+        onPointerDown={drag.onPointerDown}
+        onPointerMove={drag.onPointerMove}
+        onPointerUp={drag.onPointerUp}
+        onPointerCancel={drag.onPointerCancel}
+        onClickCapture={drag.onClickCapture}
+        className={`no-scrollbar -mx-1 flex cursor-grab select-none gap-3 overflow-x-auto px-1 pb-1 active:cursor-grabbing ${className}`}
+      >
         {children}
       </div>
     </section>
@@ -436,8 +528,10 @@ export function TrackRow(props: any) {
             <span className={`eqbars ${playing ? "" : "paused"}`}><i /><i /><i /></span>
           </span>
         ) : (
-          <span className="absolute inset-0 grid place-items-center rounded-md bg-black/0 opacity-0 transition group-hover:bg-black/40 group-hover:opacity-100">
-            <Play size={14} fill="white" className="text-white" />
+          <span className="pointer-events-none absolute inset-0 grid place-items-center rounded-md bg-black/0 opacity-0 transition duration-200 group-hover:bg-black/30 group-hover:opacity-100">
+            <span className="grid h-7 w-7 place-items-center rounded-full border border-white/30 bg-black/35 text-white shadow-sm backdrop-blur-sm">
+              <Play size={11} fill="currentColor" className="ml-px" />
+            </span>
           </span>
         )}
       </div>

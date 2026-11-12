@@ -365,11 +365,82 @@ app.get("/api/home", async () => {
   }
 });
 
+const normMatch = (s: string) => normTitle(s);
+
+async function lyricsSearchTracks(q: string): Promise<Track[]> {
+  const query = q.trim();
+  if (query.length < 4) return [];
+  try {
+    const url = new URL("https://lrclib.net/api/search");
+    url.searchParams.set("q", query);
+    const res = await fetch(url, {
+      headers: { "user-agent": "Dapple/0.1 (self-hosted music player)" },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return [];
+    const hits = (await res.json()) as Array<{
+      trackName?: string;
+      artistName?: string;
+      plainLyrics?: string | null;
+      syncedLyrics?: string | null;
+    }>;
+    const qLower = query.toLowerCase();
+    const out: Track[] = [];
+    const seen = new Set<string>();
+    for (const hit of hits.slice(0, 12)) {
+      const title = (hit.trackName ?? "").trim();
+      const artist = (hit.artistName ?? "").trim();
+      if (!title || !artist) continue;
+      const lyricsText = `${hit.plainLyrics ?? ""}\n${(hit.syncedLyrics ?? "").replace(/\[[^\]]*\]/g, " ")}`.toLowerCase();
+      // prefer hits where the query appears in lyrics text when available
+      if (lyricsText.trim() && !lyricsText.includes(qLower)) continue;
+      const key = `${normMatch(title)}|${normMatch(artist)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const found = await jiosaavn.search(`${title} ${artist}`);
+        const wantTitle = normMatch(title);
+        const wantArtist = normMatch(artist).split(" ")[0] ?? "";
+        const match = (found.tracks ?? []).find((t) => {
+          const tt = normMatch(t.title);
+          const ta = normMatch(t.artist);
+          return tt && wantTitle && (tt === wantTitle || tt.includes(wantTitle) || wantTitle.includes(tt)) && (!wantArtist || ta.includes(wantArtist));
+        }) ?? found.tracks?.[0];
+        if (match && !out.some((t) => t.id === match.id || sameSong(normMatch(t.title), normMatch(match.title)))) {
+          out.push(match);
+          if (out.length >= 8) break;
+        }
+      } catch {
+        /* ignore individual lookup failures */
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
   const q = (req.query.q ?? "").trim();
   if (!q) return { tracks: [], collections: [] };
   try {
-    return await jiosaavn.search(q);
+    const [base, lyricMatches] = await Promise.all([
+      jiosaavn.search(q).catch(() => ({ tracks: [] as Track[], collections: [] })),
+      lyricsSearchTracks(q),
+    ]);
+    if (!lyricMatches.length) return base;
+    const seenIds = new Set(base.tracks.map((t) => t.id));
+    const seenTitles = base.tracks.map((t) => normTitle(t.title)).filter(Boolean);
+    const merged = [...base.tracks];
+    for (const t of lyricMatches) {
+      const nt = normTitle(t.title);
+      if (seenIds.has(t.id)) continue;
+      if (nt && seenTitles.some((s) => sameSong(s, nt))) continue;
+      seenIds.add(t.id);
+      if (nt) seenTitles.push(nt);
+      merged.push(t);
+    }
+    return { ...base, tracks: merged };
   } catch {
     return { tracks: [], collections: [] };
   }

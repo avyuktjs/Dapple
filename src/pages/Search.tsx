@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search as SearchIcon, X, Loader2 } from "lucide-react";
+import { Search as SearchIcon, X, Loader2, ArrowUpRight } from "lucide-react";
 import type { Collection, Track } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
 import { Empty, MediaCard, Shelf, TrackRow } from "../components/ui";
 
-const SUGGESTIONS = ["lofi", "house", "hip hop", "ambient", "jazz", "drum and bass", "afrobeat", "synthwave"];
+const WIDGETS: {
+  title: string;
+  sub: string;
+  query: string;
+  className: string;
+  wide?: boolean;
+}[] = [
+  { title: "New drops", sub: "Fresh this week", query: "new songs 2026", className: "bg-[#f2ff5a] text-[#101100]", wide: true },
+  { title: "Pop", sub: "Hooks & highlights", query: "pop hits", className: "bg-[#ff5c8a] text-white" },
+  { title: "Hip-Hop", sub: "Bars and bounce", query: "hip hop", className: "bg-[#1f1f22] text-white ring-1 ring-white/10" },
+  { title: "Chill", sub: "Low lights, easy tempo", query: "chill vibes", className: "bg-[#7dd3fc] text-[#062231]", wide: true },
+  { title: "R&B", sub: "Silk and slow burn", query: "r&b soul", className: "bg-[#c4b5fd] text-[#1b1038]" },
+  { title: "Indie", sub: "Off the main road", query: "indie pop", className: "bg-[#34d399] text-[#042117]" },
+  { title: "Lo-fi", sub: "Focus / drift", query: "lofi beats", className: "bg-[#f97316] text-white" },
+  { title: "Party", sub: "Turn it up", query: "dance party hits", className: "bg-[#2563eb] text-white" },
+];
 
 export default function SearchPage() {
   const [params, setParams] = useSearchParams();
@@ -70,16 +85,30 @@ export default function SearchPage() {
       </div>
 
       {!q.trim() && (
-        <div>
-          <p className="mb-3 text-[11px] uppercase tracking-wider text-mute">Browse moods</p>
-          <div className="flex flex-wrap gap-2">
-            {SUGGESTIONS.map((s) => (
+        <div className="space-y-4">
+          <div className="flex items-end justify-between px-0.5">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-mute">Explore</p>
+              <h2 className="mt-1 text-[22px] font-bold tracking-tight text-white">Find a mood</h2>
+            </div>
+            <p className="text-[11px] text-mute">Tap a lane, get songs</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {WIDGETS.map((w) => (
               <button
-                key={s}
-                onClick={() => setQ(s)}
-                className="rounded-full border border-line bg-ink-2 px-3 py-1.5 text-[12px] text-white/80 transition hover:bg-white/10"
+                key={w.title}
+                onClick={() => setQ(w.query)}
+                className={`group relative flex min-h-[118px] flex-col justify-between overflow-hidden rounded-2xl p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:brightness-[1.03] active:scale-[0.99] ${w.className} ${w.wide ? "sm:col-span-2 sm:min-h-[132px]" : ""}`}
               >
-                {s}
+                <span className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/10 blur-2xl transition group-hover:bg-white/20" />
+                <span className="pointer-events-none absolute bottom-0 right-0 h-20 w-28 rounded-tl-[40px] bg-black/10" />
+                <div className="relative">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] opacity-70">{w.sub}</p>
+                  <p className={`mt-1 font-extrabold leading-none tracking-tight ${w.wide ? "text-[30px] sm:text-[34px]" : "text-[24px]"}`}>{w.title}</p>
+                </div>
+                <span className="relative mt-3 inline-flex items-center gap-1 text-[11px] font-semibold opacity-80">
+                  Play something <ArrowUpRight size={13} />
+                </span>
               </button>
             ))}
           </div>

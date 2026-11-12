@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Heart, History, ListMusic, Plus, Trash2, Download } from "lucide-react";
 import { useAuth, useClerk } from "@clerk/react";
 import { usePlayer } from "../lib/store";
@@ -17,7 +17,16 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export default function LibraryPage() {
-  const [tab, setTab] = useState<Tab>("playlists");
+  const [params] = useSearchParams();
+  const initialTab = (params.get("tab") as Tab | null);
+  const [tab, setTab] = useState<Tab>(
+    initialTab && ["playlists", "favorites", "history", "downloads"].includes(initialTab) ? initialTab : "playlists",
+  );
+
+  useEffect(() => {
+    const t = params.get("tab") as Tab | null;
+    if (t && ["playlists", "favorites", "history", "downloads"].includes(t)) setTab(t);
+  }, [params]);
   const { playlists, favorites, history, downloaded, play, createPlaylist, deletePlaylist } = usePlayer();
   const [newName, setNewName] = useState("");
 

@@ -2,11 +2,11 @@ import { useEffect } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Show, SignInButton, UserButton } from "@clerk/react";
 import {
-  Home,
+  Compass,
   Search,
-  Library,
-  Settings,
-  UserRound,
+  LibraryBig,
+  SlidersHorizontal,
+  CircleUserRound,
 } from "lucide-react";
 import { usePlayer } from "../lib/store";
 import { MiniPlayer } from "./MiniPlayer";
@@ -15,10 +15,10 @@ import { NowPlaying } from "./NowPlaying";
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 const nav = [
-  { to: "/", label: "Home", icon: Home },
+  { to: "/", label: "Discover", icon: Compass },
   { to: "/search", label: "Search", icon: Search },
-  { to: "/library", label: "Library", icon: Library },
-  { to: "/settings", label: "Profile", icon: UserRound },
+  { to: "/library", label: "Library", icon: LibraryBig },
+  { to: "/settings", label: "You", icon: CircleUserRound },
 ];
 
 function AuthCorner({ className = "" }: { className?: string }) {
@@ -51,30 +51,50 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-full">
-      <aside className="side-rail fixed inset-y-0 left-0 z-30 hidden w-[72px] flex-col items-center py-5 md:flex">
-        <button onClick={() => navigate("/")} className="overflow-hidden rounded-xl transition hover:opacity-85" aria-label="Dapple home">
-          <img src="/icon.png" alt="Dapple" className="h-9 w-9 object-cover" />
+      <aside className="side-rail fixed inset-y-0 left-0 z-30 hidden w-[78px] flex-col items-center py-4 md:flex">
+        <button onClick={() => navigate("/")} className="group relative mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-2xl ring-1 ring-white/10 transition hover:ring-white/25" aria-label="Dapple home">
+          <img src="/icon.png" alt="Dapple" className="h-full w-full object-cover transition duration-300 group-hover:scale-110" />
         </button>
-        <nav className="my-auto flex flex-col items-center gap-3">
+        <nav className="my-auto flex flex-col items-center gap-2">
           {nav.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
               end={to === "/"}
+              title={label}
+              aria-label={label}
               className={({ isActive }) =>
-                `rail-link grid h-10 w-10 place-items-center rounded-xl transition ${
-                  isActive ? "active" : ""
+                `rail-item group relative flex h-[56px] w-[56px] flex-col items-center justify-center rounded-2xl transition-all duration-200 ${
+                  isActive ? "active" : "hover:bg-white/[0.04]"
                 }`
               }
-              aria-label={label}
-              title={label}
             >
-              <Icon size={18} />
+              {({ isActive }) => (
+                <>
+                  <span className={`grid h-8 w-8 place-items-center rounded-xl transition-all duration-200 ${isActive ? "bg-white text-black shadow-[0_8px_18px_rgba(255,255,255,0.12)]" : "text-zinc-500 group-hover:text-zinc-200"}`}>
+                    <Icon size={17} strokeWidth={isActive ? 2.4 : 1.8} />
+                  </span>
+                  <span className={`mt-1 text-[9px] font-semibold tracking-wide ${isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-300"}`}>
+                    {label}
+                  </span>
+                </>
+              )}
             </NavLink>
           ))}
         </nav>
-        <div className="flex flex-col items-center gap-3">
-          <NavLink to="/settings" className="rail-link grid h-10 w-10 place-items-center rounded-xl transition" aria-label="Profile & settings" title="Profile & settings"><Settings size={18} /></NavLink>
+        <div className="mb-1 flex flex-col items-center">
+          <NavLink
+            to="/settings"
+            title="Settings"
+            aria-label="Settings"
+            className={({ isActive }) =>
+              `grid h-10 w-10 place-items-center rounded-xl transition ${
+                isActive ? "bg-white/10 text-white" : "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-200"
+              }`
+            }
+          >
+            <SlidersHorizontal size={18} />
+          </NavLink>
         </div>
       </aside>
 
@@ -99,27 +119,33 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <main className="px-4 pb-[calc(var(--nav-h)+84px)] pt-4 md:ml-[72px] md:px-8 md:pb-24 md:pt-8">
+      <main className="px-4 pb-[calc(var(--nav-h)+84px)] pt-4 md:ml-[78px] md:px-8 md:pb-24 md:pt-8">
         {children}
       </main>
 
       <MiniPlayer />
 
       {/* bottom nav (mobile only) */}
-      <nav className="glass fixed bottom-0 left-0 z-30 flex h-[var(--nav-h)] w-full items-stretch md:hidden">
+      <nav className="mobile-dock fixed bottom-0 left-0 z-30 flex h-[var(--nav-h)] w-full items-stretch px-2 md:hidden">
         {nav.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
             end={to === "/"}
             className={({ isActive }) =>
-              `flex flex-1 flex-col items-center justify-center gap-1 text-[10px] font-medium transition ${
-                isActive ? "text-white" : "text-mute"
+              `relative flex flex-1 flex-col items-center justify-center gap-1 text-[10px] font-semibold tracking-wide transition ${
+                isActive ? "text-white" : "text-zinc-500"
               }`
             }
           >
-            <Icon size={20} />
-            {label}
+            {({ isActive }) => (
+              <>
+                <span className={`grid h-8 w-11 place-items-center rounded-full transition-all duration-200 ${isActive ? "bg-white text-black shadow-[0_6px_16px_rgba(255,255,255,0.12)]" : "text-zinc-500"}`}>
+                  <Icon size={18} strokeWidth={isActive ? 2.4 : 1.8} />
+                </span>
+                <span className={isActive ? "text-white" : "text-zinc-500"}>{label}</span>
+              </>
+            )}
           </NavLink>
         ))}
       </nav>
