@@ -389,8 +389,9 @@ export const jiosaavn = {
         const ids = primaryArtistIds(s);
         // Primary-artist match only — the "same artist" signal should not be
         // diluted by featured appearances. Accept when the payload carries no
-        // ids at all (the endpoint is already scoped to this artist).
+        // primary-artist ids only if the artist appears in the full artistMap.
         if (ids.length && !ids.includes(aid)) continue;
+        if (!ids.length && !(s.more_info?.artistMap?.artists ?? []).includes(aid)) continue;
         seen.add(s.id);
         out.push(toTrack(s));
       }
