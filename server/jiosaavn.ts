@@ -3,7 +3,7 @@ import * as crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 
-const BASE = "https://www.jiosaavn.com/api.php";
+const BASE = process.env.JIOSAAVN_BASE || "https://www.jiosaavn.com/api.php";
 const KEY = "38346591";
 
 interface JioArtist { id: string; name: string; role?: string; image?: string; perma_url?: string; type?: string }
