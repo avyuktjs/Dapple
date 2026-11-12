@@ -71,10 +71,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             >
               {({ isActive }) => (
                 <>
-                  <span className={`grid h-8 w-8 place-items-center rounded-xl transition-all duration-200 ${isActive ? "bg-accent/15 text-accent shadow-[inset_0_0_0_1px_rgba(170,186,255,0.25)]" : "text-zinc-500 group-hover:text-zinc-200"}`}>
-                    <Icon size={17} strokeWidth={isActive ? 2.2 : 1.8} />
+                  <span className={`grid h-8 w-8 place-items-center rounded-lg transition-colors duration-150 ${isActive ? "bg-white/12 text-white" : "text-zinc-500 group-hover:text-zinc-300"}`}>
+                    <Icon size={18} strokeWidth={isActive ? 2 : 1.7} />
                   </span>
-                  <span className={`mt-1 text-[9px] font-semibold tracking-wide ${isActive ? "text-accent" : "text-zinc-500 group-hover:text-zinc-300"}`}>
+                  <span className={`mt-1 text-[9px] font-semibold tracking-wide ${isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-400"}`}>
                     {label}
                   </span>
                 </>
@@ -140,10 +140,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           >
             {({ isActive }) => (
               <>
-                <span className={`grid h-8 w-11 place-items-center rounded-full transition-all duration-200 ${isActive ? "bg-accent/15 text-accent shadow-[inset_0_0_0_1px_rgba(170,186,255,0.25)]" : "text-zinc-500"}`}>
-                  <Icon size={18} strokeWidth={isActive ? 2.2 : 1.8} />
+                <span className={`grid h-8 w-10 place-items-center rounded-lg transition-colors duration-150 ${isActive ? "bg-white/12 text-white" : "text-zinc-500"}`}>
+                  <Icon size={18} strokeWidth={isActive ? 2 : 1.7} />
                 </span>
-                <span className={isActive ? "text-accent" : "text-zinc-500"}>{label}</span>
+                <span className={isActive ? "text-white" : "text-zinc-500"}>{label}</span>
               </>
             )}
           </NavLink>
