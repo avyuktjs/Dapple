@@ -4,7 +4,7 @@ import { Play, Shuffle, ArrowLeft } from "lucide-react";
 import type { Collection, CollectionDetail } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
-import { Artwork, Empty, HScroller, Skeleton, TrackRow } from "../components/ui";
+import { Artwork, Empty, HScroller, TrackRow } from "../components/ui";
 import { fmtLong } from "../lib/format";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact" });
@@ -32,12 +32,15 @@ export default function CollectionPage() {
 
   if (!data) {
     return (
-      <div className="space-y-6">
-        <Skeleton className="h-56 w-full rounded-3xl" />
-        <div className="space-y-2">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="h-14" />
-          ))}
+      <div className="mx-auto flex min-h-[55vh] max-w-3xl flex-col items-center justify-center gap-4 text-center">
+        <div className="relative grid h-14 w-14 place-items-center">
+          <span className="absolute inset-0 rounded-full border border-white/10" />
+          <span className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-white/70 border-r-white/20" style={{ animationDuration: "900ms" }} />
+          <span className="h-1.5 w-1.5 rounded-full bg-white/70" />
+        </div>
+        <div>
+          <p className="text-[14px] font-medium text-white/85">Loading</p>
+          <p className="mt-1 text-[12px] text-mute">Getting this page ready</p>
         </div>
       </div>
     );
@@ -54,75 +57,69 @@ export default function CollectionPage() {
   if (!isArtist && total) badges.push(fmtLong(total));
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-8">
       {/* hero */}
-      <header className="relative overflow-hidden rounded-3xl border border-white/10 [contain:paint]">
-        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+      <header className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0f1013]">
+        <div aria-hidden className="pointer-events-none absolute inset-0">
           {data.artwork && (
             <img
               src={data.artwork}
               alt=""
-              className="absolute inset-0 h-full w-full object-cover blur-[120px] saturate-[1.6] brightness-[0.42] scale-110"
+              className="absolute inset-0 h-full w-full scale-105 object-cover opacity-25 blur-2xl saturate-[1.1]"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0a0a0c]/95 via-[#0a0a0c]/60 to-[#0a0a0c]/15" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0c]/95 via-transparent to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-[#0f1013]/70 to-[#0f1013]" />
         </div>
 
         <button
           onClick={() => navigate(-1)}
-          className="absolute left-4 top-4 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/30 text-white/80 backdrop-blur transition hover:bg-black/50 hover:text-white"
+          className="absolute left-4 top-4 z-10 grid h-9 w-9 place-items-center rounded-full border border-white/10 bg-black/25 text-white/80 transition hover:bg-black/40 hover:text-white sm:left-5 sm:top-5"
           aria-label="Back"
         >
           <ArrowLeft size={16} />
         </button>
 
-        <div className="relative flex flex-col items-center gap-5 px-6 pb-7 pt-12 text-center sm:flex-row sm:items-end sm:gap-8 sm:px-8 sm:pb-8 sm:pt-16 sm:text-left">
+        <div className="relative flex flex-col gap-5 px-5 pb-6 pt-14 sm:flex-row sm:items-end sm:gap-7 sm:px-7 sm:pb-7 sm:pt-16">
           <Artwork
             src={data.artwork}
             alt={data.title}
-            rounded={isArtist ? "rounded-full" : "rounded-2xl"}
-            className="h-36 w-36 shrink-0 object-cover shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/15 sm:h-48 sm:w-48"
+            rounded={isArtist ? "rounded-full" : "rounded-xl"}
+            className="h-32 w-32 shrink-0 object-cover ring-1 ring-white/10 shadow-[0_16px_40px_-20px_rgba(0,0,0,0.9)] sm:h-44 sm:w-44"
           />
-          <div className="min-w-0 pb-1">
-            <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-white/60">
+          <div className="min-w-0 flex-1 pb-0.5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/55">
               {isArtist ? "Artist" : data.kind}
             </p>
-            <h1 className="mt-2 inline-flex max-w-3xl items-center justify-center gap-2 text-[30px] font-black leading-[1.02] tracking-[-0.04em] text-white sm:justify-start sm:text-[42px] lg:text-[54px]">
+            <h1 className="mt-2 flex max-w-3xl items-center gap-2 text-[28px] font-bold leading-[1.05] tracking-[-0.03em] text-white sm:text-[40px]">
               <span className="truncate">{data.title}</span>
               {data.meta?.verified && (
-                <span title="Verified artist" aria-label="Verified artist" className="inline-flex shrink-0 self-center">
-                  <svg viewBox="0 0 24 24" className="h-[0.72em] w-[0.72em] min-h-[20px] min-w-[20px] max-h-[34px] max-w-[34px]" aria-hidden="true">
+                <span title="Verified artist" aria-label="Verified artist" className="inline-flex shrink-0">
+                  <svg viewBox="0 0 24 24" className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true">
                     <path
                       fill="#1d9bf0"
                       d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.34 2.19c-1.39-.46-2.9-.2-3.91.81s-1.27 2.52-.81 3.91c-1.31.67-2.19 1.91-2.19 3.34s.88 2.67 2.19 3.34c-.46 1.39-.2 2.9.81 3.91s2.52 1.27 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.67-.88 3.34-2.19c1.39.46 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z"
                     />
-                    <path
-                      fill="#fff"
-                      d="M10.5 16.2l-3.3-3.3 1.4-1.4 1.9 1.9 5-5 1.4 1.4z"
-                    />
+                    <path fill="#fff" d="M10.5 16.2l-3.3-3.3 1.4-1.4 1.9 1.9 5-5 1.4 1.4z" />
                   </svg>
                 </span>
               )}
             </h1>
             {badges.length > 0 && (
-              <p className="mt-3 text-[12px] font-medium text-white/55">
-                {badges.join(" · ")}
-              </p>
+              <p className="mt-2.5 text-[12.5px] text-white/55">{badges.join(" · ")}</p>
             )}
             {data.description && (
-              <p className="mt-2.5 line-clamp-2 max-w-2xl text-[12.5px] leading-relaxed text-white/50">
+              <p className="mt-2.5 line-clamp-2 max-w-2xl text-[13px] leading-relaxed text-white/60">
                 {data.description}
               </p>
             )}
 
-            <div className="mt-5 flex items-center justify-center gap-3 sm:justify-start">
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
               <button
                 onClick={() => playCollection(data.tracks, 0)}
                 disabled={!data.tracks.length}
-                className="flex h-11 items-center gap-2 rounded-full bg-white pl-4 pr-6 text-[13px] font-bold text-ink transition hover:scale-[1.03] active:scale-95 disabled:opacity-40 disabled:hover:scale-100"
+                className="flex h-10 items-center gap-2 rounded-full bg-white px-5 text-[13px] font-semibold text-ink transition hover:bg-white/90 active:scale-[0.98] disabled:opacity-40"
               >
-                <Play size={16} fill="currentColor" /> Play
+                <Play size={15} fill="currentColor" /> Play
               </button>
               <button
                 onClick={() => {
@@ -132,9 +129,9 @@ export default function CollectionPage() {
                 }}
                 disabled={!data.tracks.length}
                 aria-label="Shuffle play"
-                className="grid h-11 w-11 place-items-center rounded-full border border-white/20 text-white/80 transition hover:border-white/40 hover:text-white active:scale-95 disabled:opacity-40"
+                className="grid h-10 w-10 place-items-center rounded-full border border-white/15 text-white/75 transition hover:border-white/30 hover:text-white active:scale-[0.98] disabled:opacity-40"
               >
-                <Shuffle size={17} />
+                <Shuffle size={16} />
               </button>
             </div>
           </div>
