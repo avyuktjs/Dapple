@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Show, SignInButton, UserButton } from "@clerk/react";
 import {
-  Compass,
+  Home,
   Search,
   LibraryBig,
   SlidersHorizontal,
@@ -15,7 +15,7 @@ import { NowPlaying } from "./NowPlaying";
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 const nav = [
-  { to: "/", label: "Discover", icon: Compass },
+  { to: "/", label: "Discover", icon: Home },
   { to: "/search", label: "Search", icon: Search },
   { to: "/library", label: "Library", icon: LibraryBig },
   { to: "/settings", label: "You", icon: CircleUserRound },
