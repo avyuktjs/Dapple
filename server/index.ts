@@ -645,7 +645,7 @@ app.get<{ Querystring: Record<string, string> }>("/api.php", async (req, reply) 
     if (!upstream.ok) return reply.code(upstream.status).send({ error: "upstream_failed" });
     const ct = upstream.headers.get("content-type");
     if (ct) reply.header("content-type", ct);
-    return reply.send(await upstream.json());
+    return reply.send(await upstream.text());
   } catch {
     return reply.code(502).send({ error: "upstream_failed" });
   }
