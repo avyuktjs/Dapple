@@ -271,35 +271,6 @@ export default function CollectionPage() {
           </HScroller>
         </section>
       )}
-
-      {isArtist && (data.relatedArtists?.length ?? 0) > 0 && (
-        <section className="min-w-0">
-          <div className="mb-2.5 flex items-baseline justify-between px-1">
-            <h2 className="text-[15px] font-semibold tracking-tight">Related artists</h2>
-            <p className="text-[10.5px] uppercase tracking-wider text-mute">{data.relatedArtists!.length}</p>
-          </div>
-          <HScroller className="no-scrollbar -mx-2 flex gap-3 overflow-x-auto px-2 pb-2">
-            {data.relatedArtists!.map((c) => (
-              <button
-                key={`rel-${c.id}`}
-                onClick={() => navigate(`/collection/artist/${c.id.split(":").pop()}`)}
-                className="group w-[140px] shrink-0 text-left transition-transform duration-200 hover:-translate-y-1 sm:w-[150px]"
-              >
-                <div className="relative overflow-hidden rounded-full">
-                  <Artwork
-                    src={c.artwork}
-                    alt={c.title}
-                    className="aspect-square w-full ring-1 ring-white/10 transition duration-500 ease-out group-hover:scale-[1.03]"
-                    rounded="rounded-full"
-                  />
-                </div>
-                <p className="mt-2 truncate text-center text-[12.5px] font-medium">{c.title}</p>
-                <p className="truncate text-center text-[10.5px] text-mute">{c.subtitle ?? "Artist"}</p>
-              </button>
-            ))}
-          </HScroller>
-        </section>
-      )}
       {!isArtist && (
         [
           { title: "Albums", items: data.albums ?? [] },
