@@ -65,7 +65,7 @@ export default function SearchPage() {
   );
   const artists = useMemo(() => results?.collections.filter((c) => c.kind === "artist") ?? [], [results]);
 
-  // Extra results from enabled streaming plugins (SoundCloud, YouTube…).
+  // Extra results from enabled streaming plugins (SoundCloud, YouTube, Deezer…).
   const [pluginTracks, setPluginTracks] = useState<Track[]>([]);
   useEffect(() => {
     if (!results || !q.trim()) {
@@ -97,6 +97,21 @@ export default function SearchPage() {
       cancelled = true;
     };
   }, [q, results]);
+
+  // Merge plugin tracks into the main tracks list so they appear at the top
+  // alongside Dapple catalogue results, not in a separate section.
+  const allTracks = useMemo(() => {
+    if (!results) return [];
+    const merged = [...results.tracks];
+    const seen = new Set(merged.map((t) => t.id));
+    for (const t of pluginTracks) {
+      if (!seen.has(t.id)) {
+        merged.push(t);
+        seen.add(t.id);
+      }
+    }
+    return merged;
+  }, [results, pluginTracks]);
 
   return (
     <div className="space-y-6">
@@ -191,26 +206,26 @@ export default function SearchPage() {
           <section>
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-[15px] font-semibold">Tracks</h2>
-              {results.tracks.length > 1 && (
+              {allTracks.length > 1 && (
                 <button
-                  onClick={() => playCollection(dedupeSongVersions(results.tracks), 0)}
+                  onClick={() => playCollection(dedupeSongVersions(allTracks), 0)}
                   className="rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-ink"
                 >
                   Play all
                 </button>
               )}
             </div>
-            {results.tracks.length === 0 ? (
+            {allTracks.length === 0 ? (
               <Empty title="No matches" hint={`Nothing found for “${q}”. Try a different spelling or mood.`} />
             ) : (
               <div className="grid grid-cols-1 gap-1 md:grid-cols-2 md:gap-x-6">
-                {results.tracks.map((t, i) => (
+                {allTracks.map((t, i) => (
                   <TrackRow
                     key={t.id}
                     track={t}
                     index={i}
                     onPlay={() => {
-                      const queue = dedupeSongVersions(results.tracks, t.id);
+                      const queue = dedupeSongVersions(allTracks, t.id);
                       play(t, queue, queue.findIndex((x) => x.id === t.id));
                     }}
                   />
@@ -218,17 +233,6 @@ export default function SearchPage() {
               </div>
             )}
           </section>
-
-          {pluginTracks.length > 0 && (
-            <section>
-              <h2 className="mb-2 text-[15px] font-semibold">From plugins</h2>
-              <div className="grid grid-cols-1 gap-1 md:grid-cols-2 md:gap-x-6">
-                {pluginTracks.map((t, i) => (
-                  <TrackRow key={t.id} track={t} index={i} onPlay={() => play(t, pluginTracks, i)} />
-                ))}
-              </div>
-            </section>
-          )}
         </>
       )}
     </div>
