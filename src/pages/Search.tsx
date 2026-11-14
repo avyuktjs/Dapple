@@ -66,60 +66,46 @@ export default function SearchPage() {
   const artists = useMemo(() => results?.collections.filter((c) => c.kind === "artist") ?? [], [results]);
 
   // Extra results from enabled streaming plugins (SoundCloud, YouTube, Deezer…).
-  const [pluginTracks, setPluginTracks] = useState<Track[]>([]);
-  useEffect(() => {
-    if (!results || !q.trim()) {
-      setPluginTracks([]);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const { plugins } = await api.plugins();
-        const active = new Set(plugins.filter((p) => p.status === "active").map((p) => p.id));
-        const jobs: Promise<Track[]>[] = [];
-        if (active.has("soundcloud")) {
-          jobs.push(api.soundcloudSearch(q).then((r) => r.tracks).catch(() => []));
-        }
-        if (active.has("youtube")) {
-          jobs.push(api.youtubeSearch(q).then((r) => r.tracks).catch(() => []));
-        }
-        if (active.has("deezer")) {
-          jobs.push(api.deezerSearch(q).then((r) => r.tracks).catch(() => []));
-        }
-        const lists = await Promise.all(jobs);
-        if (!cancelled) setPluginTracks(lists.flat());
-      } catch {
-        if (!cancelled) setPluginTracks([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [q, results]);
-
+  // DISABLED for now — plugins section is "coming soon" in Settings.
+  // Uncomment when individual providers are ready.
+  // const [pluginTracks, setPluginTracks] = useState<Track[]>([]);
+  // useEffect(() => {
+  //   if (!results || !q.trim()) {
+  //     setPluginTracks([]);
+  //     return;
+  //   }
+  //   let cancelled = false;
+  //   (async () => {
+  //     try {
+  //       const { plugins } = await api.plugins();
+  //       const active = new Set(plugins.filter((p) => p.status === "active").map((p) => p.id));
+  //       const jobs: Promise<Track[]>[] = [];
+  //       if (active.has("soundcloud")) {
+  //         jobs.push(api.soundcloudSearch(q).then((r) => r.tracks).catch(() => []));
+  //       }
+  //       if (active.has("youtube")) {
+  //         jobs.push(api.youtubeSearch(q).then((r) => r.tracks).catch(() => []));
+  //       }
+  //       if (active.has("deezer")) {
+  //         jobs.push(api.deezerSearch(q).then((r) => r.tracks).catch(() => []));
+  //       }
+  //       const lists = await Promise.all(jobs);
+  //       if (!cancelled) setPluginTracks(lists.flat());
+  //     } catch {
+  //       if (!cancelled) setPluginTracks([]);
+  //     }
+  //   })();
+  //   return () => {
+  //     cancelled = true;
+  //   };
+  // }, [q, results]);
   // Merge plugin tracks into the main tracks list so they appear at the top
   // alongside Dapple catalogue results, not in a separate section.
+  // DISABLED for now — plugins are "coming soon".
   const allTracks = useMemo(() => {
     if (!results) return [];
-    const merged: Track[] = [];
-    const seen = new Set<string>();
-    // Plugin tracks first (SoundCloud, YouTube, Deezer)
-    for (const t of pluginTracks) {
-      if (!seen.has(t.id)) {
-        merged.push(t);
-        seen.add(t.id);
-      }
-    }
-    // Then Dapple catalogue results
-    for (const t of results.tracks) {
-      if (!seen.has(t.id)) {
-        merged.push(t);
-        seen.add(t.id);
-      }
-    }
-    return merged;
-  }, [results, pluginTracks]);
+    return results.tracks;
+  }, [results]);
 
   return (
     <div className="space-y-6">

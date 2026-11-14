@@ -1,6 +1,10 @@
 /**
  * Plugin registry.
  *
+ * NOTE: Plugin system is currently DISABLED for end users. The UI in Settings
+ * is blurred with a "Coming soon" overlay. The code below is functional but
+ * not exposed. Do not enable until individual providers are tested and ready.
+ *
  * A plugin is a provider Dapple can call for one or more capabilities:
  * streaming, metadata, dashboards, playlists, lyrics, discovery or scrobbling.
  * Providers are implemented in this repo (not loaded from third-party code) —
