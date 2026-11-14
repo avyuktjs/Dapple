@@ -779,9 +779,8 @@ app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stre
     return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
   }
 
-  if (!download && source !== "youtube") {
-    // YouTube's googlevideo URLs are locked to the resolving server's IP, so
-    // they must be proxied; every other source can redirect straight to CDN.
+  if (!download && source !== "youtube" && source !== "soundcloud") {
+    // SoundCloud and YouTube must be proxied (HLS transcode / IP-locked URL).
     // Cache the redirect so repeat plays (and the client's fallback path) skip
     // this hop entirely. Aligned with the server-side URL cache TTL.
     reply.header("cache-control", "public, max-age=1200");
@@ -789,6 +788,25 @@ app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stre
   }
 
   try {
+    // SoundCloud HLS streams need ffmpeg transcoding to MP3 for browser playback
+    if (source === "soundcloud") {
+      const { spawn } = await import("node:child_process");
+      reply.header("content-type", "audio/mpeg");
+      reply.header("cache-control", "public, max-age=86400");
+      const ffmpeg = spawn("ffmpeg", [
+        "-i", upstreamUrl,
+        "-f", "mp3",
+        "-ab", "128k",
+        "-vn",
+        "pipe:1",
+      ], { stdio: ["ignore", "pipe", "ignore"] });
+      ffmpeg.stdout.pipe(reply.raw);
+      ffmpeg.on("error", () => {
+        if (!reply.raw.headersSent) reply.code(502).send({ error: "upstream_failed" });
+      });
+      return;
+    }
+
     const open = (url: string) =>
       fetch(url, { headers: range ? { range } : {}, redirect: "follow" });
 
