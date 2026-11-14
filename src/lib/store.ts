@@ -191,6 +191,8 @@ let el: HTMLAudioElement | null = null;
 let tick: number | null = null;
 let sleepTimer: ReturnType<typeof setInterval> | null = null;
 let loadingNewSrc = false;
+/** True while an autoplay refill is in flight — the ticker must not re-enter. */
+let advancingAutoplay = false;
 /** Monotonic token so a superseded load can never overwrite newer state. */
 let loadSeq = 0;
 
@@ -220,6 +222,54 @@ function startTicker(set: () => void): void {
   }, 250);
 }
 
+function stopTicker(): void {
+  if (tick) window.clearInterval(tick);
+  tick = null;
+}
+
+const relatedCache = new Map<string, { tracks: Track[]; at: number }>();
+const relatedInflight = new Map<string, Promise<Track[]>>();
+const RELATED_TTL = 10 * 60_000;
+/** Track id whose queue-end autoplay refill we already warmed. */
+let prefetchedFor: string | null = null;
+
+/**
+ * Related-songs lookup with an in-memory cache. Autoplay calls this at the end
+ * of the queue; warming it while the last track is still playing means the
+ * next song starts in milliseconds instead of waiting on a cold server lookup.
+ */
+function relatedTracks(track: Track): Promise<Track[]> {
+  const hit = relatedCache.get(track.id);
+  if (hit && Date.now() - hit.at < RELATED_TTL) return Promise.resolve(hit.tracks);
+  const inflight = relatedInflight.get(track.id);
+  if (inflight) return inflight;
+  const p = api
+    .related(track)
+    .then((res) => {
+      const tracks = res.tracks ?? [];
+      // Don't cache an empty result: a transient upstream miss shouldn't kill
+      // autoplay for the next ten minutes.
+      if (tracks.length) {
+        if (relatedCache.size >= 24) {
+          let oldestKey: string | null = null;
+          let oldestAt = Infinity;
+          for (const [k, v] of relatedCache) {
+            if (v.at < oldestAt) {
+              oldestAt = v.at;
+              oldestKey = k;
+            }
+          }
+          if (oldestKey) relatedCache.delete(oldestKey);
+        }
+        relatedCache.set(track.id, { tracks, at: Date.now() });
+      }
+      return tracks;
+    })
+    .finally(() => relatedInflight.delete(track.id));
+  relatedInflight.set(track.id, p);
+  return p;
+}
+
 export const usePlayer = create<State>((set, get) => {
   const effectiveVolume = () => {
     const { volume, muted } = get();
@@ -235,14 +285,30 @@ export const usePlayer = create<State>((set, get) => {
     set(patch as State);
 
     // Advance when track naturally ends
-    if (a.ended && !loadingNewSrc) {
+    if (a.ended && !loadingNewSrc && !advancingAutoplay) {
       usePlayer.getState().next(true);
+    }
+
+    // Warm the queue-end refill shortly before the last track finishes so the
+    // next song starts without dead air. Runs once per track.
+    const st = usePlayer.getState();
+    if (
+      st.current &&
+      st.index >= st.queue.length - 1 &&
+      Number.isFinite(a.duration) &&
+      a.duration > 0 &&
+      a.duration - a.currentTime <= 25 &&
+      prefetchedFor !== st.current.id
+    ) {
+      prefetchedFor = st.current.id;
+      void relatedTracks(st.current).catch(() => {});
     }
   };
 
   const load = async (track: Track, autoplay: boolean, retry = false) => {
     const a = audio();
     const seq = ++loadSeq;
+    prefetchedFor = null;
     set({ loading: true, error: null, position: 0, duration: track.duration || 0, lyrics: null, lyricsLoading: true });
     // Guard against 'ended' firing on the old src as we swap it out
     loadingNewSrc = true;
@@ -402,6 +468,9 @@ export const usePlayer = create<State>((set, get) => {
         else {
           const a = audio();
           a.pause();
+          // Nothing left to play: stop the ticker, otherwise `ended` stays true
+          // and it keeps calling next() forever.
+          stopTicker();
           set({ playing: false });
           return;
         }
@@ -480,76 +549,91 @@ export const usePlayer = create<State>((set, get) => {
     },
 
     advanceAutoplay: async () => {
-      const s = get();
-      const current = s.current;
-      if (!current) return;
-      // The explicit queue is exhausted — refill it with ranked, same-vibe
-      // tracks (server scores: artist > album > language > mood) and APPEND
-      // them so the playlist/album you started plays fully first, the picks
-      // show up in Up Next, and prev/skip still work across the boundary.
-      set({ loading: true });
-      let tracks: Track[] = [];
+      // The end-of-track ticker fires every 250ms and `ended` stays true until
+      // the next source starts. Without this guard a slow related-songs fetch
+      // triggers a dozen concurrent refills, which append several tracks and
+      // race each other — the last one can pause playback. Never re-enter.
+      if (advancingAutoplay) return;
+      advancingAutoplay = true;
       try {
-        const res = await api.related(current);
-        tracks = res.tracks ?? [];
-      } catch {
-        tracks = [];
-      }
-      // Prefer excluding everything heard; fall back to minimal if that empties the pool.
-      const minimal = collectMinimalExclusions(get());
-      const idOnly = { ids: minimal.ids, titles: [] as string[] };
-      const pickFrom = (ex: { ids: Set<string>; titles: string[] }): Track[] => {
-        const out: Track[] = [];
-        const outIds = new Set<string>();
-        const outTitles: string[] = [];
-        const artistCount = new Map<string, number>();
-        const eligible = dedupePool(tracks, ex);
-        // Seed the anti-repetition clock with the track that is CURRENTLY playing
-        // (the last explicit queue track) — otherwise an artist-heavy seed opens
-        // with four of its own.
-        let lastKey = primaryArtistKey(current);
-        const tryFill = (pass: 1 | 2 | 3) => {
-          for (const candidate of eligible) {
-            if (out.length >= AUTOPLAY_BATCH) break;
-            if (outIds.has(candidate.id)) continue;
-            const key = primaryArtistKey(candidate);
-            const count = artistCount.get(key) ?? 0;
-            if (count >= AUTOPLAY_MAX_PER_ARTIST) continue;
-            const n = normTitle(candidate.title);
-            if (n && excludedByTitle(outTitles, n)) continue;
-            // Pass 1+2: never the same primary artist as the previous pick when
-            // any different-artist candidate exists (radio-anti-clustering).
-            if (pass < 3 && key === lastKey) continue;
-            out.push(candidate);
-            outIds.add(candidate.id);
-            artistCount.set(key, count + 1);
-            if (n) outTitles.push(n);
-            lastKey = key;
-          }
+        const s = get();
+        const current = s.current;
+        if (!current) return;
+        // The explicit queue is exhausted — refill it with ranked, same-vibe
+        // tracks (server scores: artist > album > language > mood) and APPEND
+        // them so the playlist/album you started plays fully first, the picks
+        // show up in Up Next, and prev/skip still work across the boundary.
+        set({ loading: true });
+        let tracks: Track[] = [];
+        try {
+          tracks = await relatedTracks(current);
+        } catch {
+          tracks = [];
+        }
+        // The user picked something else while we were fetching — that load
+        // owns the player now.
+        if (get().current?.id !== current.id) return;
+        // Prefer excluding everything heard; fall back to minimal if that empties the pool.
+        const minimal = collectMinimalExclusions(get());
+        const idOnly = { ids: minimal.ids, titles: [] as string[] };
+        const pickFrom = (ex: { ids: Set<string>; titles: string[] }): Track[] => {
+          const out: Track[] = [];
+          const outIds = new Set<string>();
+          const outTitles: string[] = [];
+          const artistCount = new Map<string, number>();
+          const eligible = dedupePool(tracks, ex);
+          // Seed the anti-repetition clock with the track that is CURRENTLY playing
+          // (the last explicit queue track) — otherwise an artist-heavy seed opens
+          // with four of its own.
+          let lastKey = primaryArtistKey(current);
+          const tryFill = (pass: 1 | 2 | 3) => {
+            for (const candidate of eligible) {
+              if (out.length >= AUTOPLAY_BATCH) break;
+              if (outIds.has(candidate.id)) continue;
+              const key = primaryArtistKey(candidate);
+              const count = artistCount.get(key) ?? 0;
+              if (count >= AUTOPLAY_MAX_PER_ARTIST) continue;
+              const n = normTitle(candidate.title);
+              if (n && excludedByTitle(outTitles, n)) continue;
+              // Pass 1+2: never the same primary artist as the previous pick when
+              // any different-artist candidate exists (radio-anti-clustering).
+              if (pass < 3 && key === lastKey) continue;
+              out.push(candidate);
+              outIds.add(candidate.id);
+              artistCount.set(key, count + 1);
+              if (n) outTitles.push(n);
+              lastKey = key;
+            }
+          };
+          tryFill(1); // strict: different artist than the previous pick
+          tryFill(2); // relaxed: same artist allowed, still capped per artist
+          tryFill(3); // last resort: ignore the consecutive-artist rule entirely
+          return out;
         };
-        tryFill(1); // strict: different artist than the previous pick
-        tryFill(2); // relaxed: same artist allowed, still capped per artist
-        tryFill(3); // last resort: ignore the consecutive-artist rule entirely
-        return out;
-      };
-      // Progressively relax exclusions — heard-history → current queue only → ids only
-      // (never re-adds a track that is already queued) — so playback never dead-ends.
-      let picks = pickFrom(collectExclusions(s));
-      if (!picks.length) picks = pickFrom(minimal);
-      if (!picks.length) picks = pickFrom(idOnly);
-      if (!picks.length) {
-        const a = audio();
-        a.pause();
-        set({ playing: false, loading: false });
-        get().notify("No similar songs found");
-        return;
+        // Progressively relax exclusions — heard-history → current queue only → ids only
+        // (never re-adds a track that is already queued) — so playback never dead-ends.
+        let picks = pickFrom(collectExclusions(s));
+        if (!picks.length) picks = pickFrom(minimal);
+        if (!picks.length) picks = pickFrom(idOnly);
+        if (!picks.length) {
+          const a = audio();
+          a.pause();
+          // `ended` remains true after pause, so stop the ticker or it will keep
+          // retrying this dead end forever.
+          stopTicker();
+          set({ playing: false, loading: false });
+          get().notify("No similar songs found");
+          return;
+        }
+        const { queue, index } = get();
+        // Drop anything stale after the current position, then append the batch.
+        const base = queue.slice(0, Math.max(0, index) + 1);
+        set({ queue: [...base, ...picks], index: base.length, current: picks[0], autoplayFrom: base.length });
+        void load(picks[0], true);
+        get().notify("Autoplay · similar songs queued");
+      } finally {
+        advancingAutoplay = false;
       }
-      const { queue, index } = get();
-      // Drop anything stale after the current position, then append the batch.
-      const base = queue.slice(0, Math.max(0, index) + 1);
-      set({ queue: [...base, ...picks], index: base.length, current: picks[0], autoplayFrom: base.length });
-      void load(picks[0], true);
-      get().notify("Autoplay · similar songs queued");
     },
 
     setSleep: (minutes) => {

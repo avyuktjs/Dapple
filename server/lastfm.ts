@@ -27,7 +27,9 @@ export async function lastfmSimilarArtists(name: string, limit = 7): Promise<Las
     )}&api_key=${apiKey}&format=json&limit=${limit}&autocorrect=1`;
     const res = await fetch(url, {
       headers: { "user-agent": "Dapple/0.1 (personal use)" },
-      signal: AbortSignal.timeout(10_000),
+      // Optional similarity source: never let it stall autoplay. If it hasn't
+      // answered in 2.5s we proceed with the JioSaavn catalog alone.
+      signal: AbortSignal.timeout(2_500),
     });
     if (!res.ok) return [];
     const data = (await res.json()) as {

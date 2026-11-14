@@ -25,7 +25,9 @@ const dzFetch = async <T,>(url: string): Promise<T | null> => {
   try {
     const res = await fetch(url, {
       headers: { "user-agent": "Dapple/0.1" },
-      signal: AbortSignal.timeout(10_000),
+      // Optional similarity source: never let it stall autoplay. If it hasn't
+      // answered in 2.5s we proceed with the JioSaavn catalog alone.
+      signal: AbortSignal.timeout(2_500),
     });
     if (!res.ok) return null;
     return (await res.json()) as T;
