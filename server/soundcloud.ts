@@ -139,7 +139,7 @@ export const soundcloud = {
       `/search/tracks?q=${encodeURIComponent(query)}&limit=25`,
     );
     return {
-      tracks: (body.collection ?? []).map(toTrack),
+      tracks: (body.collection ?? []).filter((t) => t.streamable).map(toTrack),
       collections: [],
     };
   },
