@@ -215,24 +215,7 @@ export default function HomePage() {
       )}
 
       {/* ── Featured playlists this week ── */}
-      {weeklyPlaylists.length > 0 && (
-        <section>
-          <SectionLabel
-            icon={<TrendingUp size={15} />}
-            title="Featured this week"
-            action={() => navigate("/search")}
-          />
-          <HScroller className="no-scrollbar -mx-4 mt-4 flex gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
-            {weeklyPlaylists.slice(0, 16).map((pl) => (
-              <PlaylistCard
-                key={pl.id}
-                playlist={pl}
-                onOpen={() => navigate(collectionUrl(pl.id))}
-              />
-            ))}
-          </HScroller>
-        </section>
-      )}
+      
 
       {/* ── Suggested for you ── */}
       {suggested.length > 0 && (
@@ -251,28 +234,6 @@ export default function HomePage() {
       )}
 
       {/* ── Language playlist sections ── */}
-      {orderedLangs.map((lang) => {
-        const playlists = data.languagePlaylists?.[lang] ?? weeklyPlaylists;
-        if (!playlists.length) return null;
-        return (
-          <section key={lang}>
-            <SectionLabel
-              icon={<Music2 size={15} />}
-              title={`${lang} playlists`}
-              action={() => navigate(`/search?q=${encodeURIComponent(lang)}`)}
-            />
-            <HScroller className="no-scrollbar -mx-4 mt-4 flex gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
-              {rotate(playlists, dayIndex).slice(0, 14).map((pl) => (
-                <PlaylistCard
-                  key={pl.id}
-                  playlist={pl}
-                  onOpen={() => navigate(collectionUrl(pl.id))}
-                />
-              ))}
-            </HScroller>
-          </section>
-        );
-      })}
     </div>
   );
 }
