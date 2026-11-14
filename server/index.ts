@@ -1027,6 +1027,42 @@ app.get("/api/deezer/chart", async (req, reply) => {
   }
 });
 
+/*** ---------- MusicBrainz ---------- ***/
+
+app.get<{ Querystring: { q?: string } }>("/api/musicbrainz/search/artist", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  if (!q) return reply.code(400).send({ error: "missing_query" });
+  try {
+    const data = await import("./musicbrainz.ts");
+    const artists = await data.musicbrainz.searchArtist(q);
+    return { artists };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get<{ Querystring: { q?: string } }>("/api/musicbrainz/search/release", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  if (!q) return reply.code(400).send({ error: "missing_query" });
+  try {
+    const data = await import("./musicbrainz.ts");
+    const releases = await data.musicbrainz.searchRelease(q);
+    return { releases };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get<{ Params: { id: string } }>("/api/musicbrainz/artist/:id", async (req, reply) => {
+  try {
+    const data = await import("./musicbrainz.ts");
+    const artist = await data.musicbrainz.artist(req.params.id);
+    return { artist };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
 /*** ---------- YouTube ---------- ***/
 
 app.get<{ Querystring: { q?: string } }>("/api/youtube/search", async (req, reply) => {

@@ -81,14 +81,14 @@ const DEFS: PluginDef[] = [
         label: "yt-dlp path",
         type: "text",
         placeholder: "yt-dlp",
-        hint: "Binary name or absolute path on the server. Install yt-dlp first.",
+        hint: "Binary name or absolute path. Installed automatically on most servers.",
       },
       {
         key: "cookies",
-        label: "Cookies file (optional)",
+        label: "Cookies file (needed on servers)",
         type: "text",
         placeholder: "/root/cookies.txt",
-        hint: "Needed when YouTube asks the server to sign in.",
+        hint: "YouTube blocks datacenter IPs. Export cookies from your browser to enable streaming on a VPS.",
       },
     ],
   },
@@ -138,7 +138,8 @@ const DEFS: PluginDef[] = [
     kinds: ["metadata"],
     description: "Open music encyclopedia for artist, release and recording metadata.",
     homepage: "https://musicbrainz.org",
-    implemented: false,
+    implemented: true,
+    defaultEnabled: true,
     fields: [
       {
         key: "contact",
