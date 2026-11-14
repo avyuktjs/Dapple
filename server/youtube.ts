@@ -24,7 +24,14 @@ interface YtEntry {
 
 const args = (): string[] => {
   const cfg = pluginConfig("youtube");
-  const out = ["--ignore-config", "--no-warnings", "--js-runtimes", "node"];
+  const out = [
+    "--ignore-config",
+    "--no-warnings",
+    "--js-runtimes",
+    "node",
+    "--extractor-args",
+    "youtube:player_client=default,-tv_samsung",
+  ];
   if (cfg.cookies) out.push("--cookies", cfg.cookies);
   return out;
 };

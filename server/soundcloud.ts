@@ -150,33 +150,18 @@ export const soundcloud = {
   },
 
   previewUrl: async (id: string): Promise<string> => {
-    const body = await api<ScStreams>(`/tracks/${encodeURIComponent(id)}/streams`);
+    // The /streams endpoint is unreliable; use the track's media.transcodings instead.
+    const track = await api<any>(`/tracks/${encodeURIComponent(id)}`);
+    const transcodings = track?.media?.transcodings ?? [];
+    if (!transcodings.length) throw new Error("no_stream");
 
-    // Progressive MP3 is the only format every browser plays directly. Some
-    // entries are direct CDN files, others are API endpoints returning `{url}`.
-    const resolve = async (url?: string): Promise<string | null> => {
-      if (!url) return null;
-      if (!url.includes("api-v2.soundcloud.com")) return url;
-      try {
-        const out = await api<{ url?: string }>(url.replace(BASE, ""));
-        return out.url ?? null;
-      } catch {
-        return null;
-      }
-    };
+    // Prefer HLS (all tracks have this); progressive MP3 is rare nowadays.
+    const hls = transcodings.find((t: any) => t.format?.protocol === "hls");
+    if (!hls?.url) throw new Error("no_stream");
 
-    const progressive =
-      body.transcodings?.find(
-        (t) => t.format?.protocol === "progressive" && /mpeg/i.test(t.format?.mime_type ?? ""),
-      )?.url;
-    for (const candidate of [body.http_mp3_128_url, body.preview_mp3_128_url, progressive]) {
-      const url = await resolve(candidate);
-      if (url) return url;
-    }
-
-    // HLS fallback — Safari can play it; other browsers may not.
-    if (body.hls_mp3_128_url) return body.hls_mp3_128_url;
-    throw new Error("no_stream");
+    const resolved = await api<{ url?: string }>(hls.url.replace(BASE, ""));
+    if (!resolved.url) throw new Error("no_stream");
+    return resolved.url;
   },
 
   collection: async (_id: string): Promise<CollectionDetail> => {
