@@ -791,8 +791,12 @@ app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stre
     // SoundCloud HLS streams need ffmpeg transcoding to MP3 for browser playback
     if (source === "soundcloud") {
       const { spawn } = await import("node:child_process");
-      reply.header("content-type", "audio/mpeg");
-      reply.header("cache-control", "public, max-age=86400");
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        "content-type": "audio/mpeg",
+        "cache-control": "public, max-age=86400",
+        "transfer-encoding": "chunked",
+      });
       const ffmpeg = spawn("ffmpeg", [
         "-i", upstreamUrl,
         "-f", "mp3",
@@ -801,8 +805,12 @@ app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stre
         "pipe:1",
       ], { stdio: ["ignore", "pipe", "ignore"] });
       ffmpeg.stdout.pipe(reply.raw);
-      ffmpeg.on("error", () => {
-        if (!reply.raw.headersSent) reply.code(502).send({ error: "upstream_failed" });
+      ffmpeg.on("error", (err) => {
+        if (!reply.raw.headersSent) reply.raw.writeHead(502);
+        reply.raw.end();
+      });
+      ffmpeg.on("close", () => {
+        reply.raw.end();
       });
       return;
     }
