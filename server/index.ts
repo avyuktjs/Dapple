@@ -974,8 +974,8 @@ app.get<{ Querystring: { q?: string } }>("/api/soundcloud/search", async (req, r
   if (!q) return reply.code(400).send({ error: "missing_query" });
   try {
     const data = await import("./soundcloud.ts");
-    const tracks = await data.soundcloud.search(q);
-    return { tracks, source: "soundcloud" };
+    const result = await data.soundcloud.search(q);
+    return { tracks: result.tracks, source: "soundcloud" };
   } catch {
     return reply.code(502).send({ error: "upstream_failed" });
   }
@@ -1010,8 +1010,8 @@ app.get<{ Querystring: { q?: string } }>("/api/deezer/search", async (req, reply
   if (!q) return reply.code(400).send({ error: "missing_query" });
   try {
     const data = await import("./deezer.ts");
-    const tracks = await data.deezer.search(q);
-    return { tracks, source: "deezer" };
+    const result = await data.deezer.search(q);
+    return { tracks: result.tracks, source: "deezer" };
   } catch {
     return reply.code(502).send({ error: "upstream_failed" });
   }
