@@ -3,6 +3,7 @@ import type {
   CollectionDetail,
   Lyrics,
   Playlist,
+  PluginInfo,
   SearchResult,
   Track,
 } from "../../shared/types";
@@ -84,6 +85,12 @@ export const api = {
 
   rescanLocal: () => json<{ count: number }>("/api/local/rescan", { method: "POST" }),
   health: () => json<{ ok: boolean; app?: string; musicDir: string; sources: string[]; upstream?: string }>("/api/health"),
+  plugins: () => json<{ plugins: PluginInfo[] }>("/api/plugins"),
+  updatePlugin: (id: string, patch: { enabled?: boolean; config?: Record<string, string> }) =>
+    json<{ plugin: PluginInfo }>(`/api/plugins/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
 };
 
 export const streamUrl = (id: string, download = false) =>

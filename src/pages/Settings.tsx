@@ -3,6 +3,7 @@ import { useClerk, useUser } from "@clerk/react";
 import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield } from "lucide-react";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
+import PluginsPanel from "../components/Plugins";
 
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -140,6 +141,8 @@ export default function SettingsPage() {
         </Row>
       </section>
 
+      <PluginsPanel />
+
       <section className="setting-card space-y-2 p-4">
         <h2 className="flex items-center gap-2 text-[12.5px] font-semibold">
           <Database size={14} className="text-accent" /> Storage
@@ -175,8 +178,9 @@ export default function SettingsPage() {
           <HardDrive size={14} className="text-accent" /> Sources
         </h2>
         <p className="text-[11.5px] leading-relaxed text-mute">
-          <span className="text-white/80">Dapple Music</span> — full tracks from the Dapple catalogue. <br />
-          <span className="text-white/80">Lyrics</span> — LRCLIB, a free and open lyrics database.
+          Sources are managed in <span className="text-white/80">Plugins &amp; sources</span> above.
+          JioSaavn remains the built-in catalogue; SoundCloud and YouTube are available as
+          opt-in streaming providers.
         </p>
         {health && (
           <p className="flex items-center gap-1.5 text-[11px] text-accent-2">
@@ -186,7 +190,8 @@ export default function SettingsPage() {
       </section>
 
       <p className="px-1 pb-4 text-[10.5px] leading-relaxed text-mute">
-        Dapple plays only licensed or user-owned audio. It does not scrape, proxy or redistribute commercial streaming catalogs.
+        Dapple plays from your configured sources. Third-party plugins are optional and subject to
+        their own terms; enable only providers you’re allowed to use.
       </p>
     </div>
   );

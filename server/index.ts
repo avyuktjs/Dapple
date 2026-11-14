@@ -930,30 +930,23 @@ app.get<{ Params: { code: string } }>(
   },
 );
 
-/* ---------- Static build (production) ---------- */
+/** ---------- Plugins ---------- */
 
-const dist = join(process.cwd(), "dist");
-if (existsSync(dist)) {
-  await app.register(fastifyStatic, {
-    root: dist,
-    maxAge: "30d",
-    immutable: true,
-    setHeaders: (reply, filePath) => {
-      if (/\.(html|webmanifest)$/.test(filePath) || /\/(sw|registerSW)\.js$/.test(filePath)) {
-        reply.header("cache-control", "no-cache");
-      }
-    },
-  });
-  app.setNotFoundHandler((req, reply) => {
-    if (req.url.startsWith("/api") || req.url.startsWith("/ws")) {
-      return reply.code(404).send({ error: "not_found" });
-    }
-    return reply.sendFile("index.html");
-  });
-}
+app.get("/api/plugins", async () => {
+  const { listPlugins } = await import("./plugins.ts");
+  return { plugins: listPlugins() };
+});
 
-await app.listen({ port: PORT, host: "0.0.0.0" });
-console.log(`Dapple API on http://127.0.0.1:${PORT}`);
+app.patch<{ Params: { id: string }; Body: { enabled?: boolean; config?: Record<string, string> } }>(
+  "/api/plugins/:id",
+  async (req, reply) => {
+    const { updatePlugin } = await import("./plugins.ts");
+    const updated = updatePlugin(req.params.id, req.body ?? {});
+    if (!updated) return reply.code(404).send({ error: "unknown_plugin" });
+    return { plugin: updated };
+  },
+);
+
 /*** ---------- SoundCloud ---------- ***/
 
 app.get<{ Querystring: { q?: string } }>("/api/soundcloud/search", async (req, reply) => {
@@ -1015,3 +1008,28 @@ app.get<{ Params: { id: string }; Querystring: {} }>("/api/youtube/stream/:id", 
   }
 });
 
+
+/* ---------- Static build (production) ---------- */
+
+const dist = join(process.cwd(), "dist");
+if (existsSync(dist)) {
+  await app.register(fastifyStatic, {
+    root: dist,
+    maxAge: "30d",
+    immutable: true,
+    setHeaders: (reply, filePath) => {
+      if (/\.(html|webmanifest)$/.test(filePath) || /\/(sw|registerSW)\.js$/.test(filePath)) {
+        reply.header("cache-control", "no-cache");
+      }
+    },
+  });
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith("/api") || req.url.startsWith("/ws")) {
+      return reply.code(404).send({ error: "not_found" });
+    }
+    return reply.sendFile("index.html");
+  });
+}
+
+await app.listen({ port: PORT, host: "0.0.0.0" });
+console.log(`Dapple API on http://127.0.0.1:${PORT}`);
