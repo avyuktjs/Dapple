@@ -181,10 +181,10 @@ const DEFS: PluginDef[] = [
     id: "deezer",
     name: "Deezer",
     kinds: ["dashboard", "metadata", "streaming"],
-    description: "Charts, trending artists, editorial playlists and new releases. 30-second previews.",
+    description: "Charts, trending artists, editorial playlists and new releases. 30-second previews only.",
     homepage: "https://www.deezer.com",
     implemented: true,
-    defaultEnabled: true,
+    defaultEnabled: false,
     fields: [],
   },
   {

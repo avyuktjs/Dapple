@@ -46,6 +46,8 @@ export const api = {
     }
     return json<HomeData>("/api/home");
   },
+  charts: (language = "hindi", limit = 24) =>
+    json<{ tracks: Track[]; language: string }>(`/api/charts?language=${encodeURIComponent(language)}&limit=${limit}`),
   search: (q: string) => json<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`),
   related: (t: Track) =>
     json<{ tracks: Track[] }>(

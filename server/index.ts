@@ -468,6 +468,17 @@ app.get("/api/home", async () => {
   }
 });
 
+app.get<{ Querystring: { language?: string; limit?: string } }>("/api/charts", async (req, reply) => {
+  const lang = (req.query.language ?? "hindi").trim();
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 24));
+  try {
+    const tracks = await jiosaavn.chartTracks(lang, limit);
+    return { tracks, language: lang };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
 const normMatch = (s: string) => normTitle(s);
 
 async function lyricsSearchTracks(q: string): Promise<Track[]> {
