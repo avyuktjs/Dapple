@@ -420,11 +420,6 @@ function PlaylistCard({
           rounded="rounded-none"
         />
         <div className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <div className="grid h-11 w-11 scale-90 place-items-center rounded-full border border-white/25 bg-black/35 text-white opacity-0 shadow-xl backdrop-blur-md transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
-            <Play size={18} fill="currentColor" className="ml-0.5" />
-          </div>
-        </div>
       </div>
       <p className="mt-2 truncate text-[11px] font-semibold uppercase tracking-widest text-white/35">
         {playlist.subtitle ?? "Playlist"}
