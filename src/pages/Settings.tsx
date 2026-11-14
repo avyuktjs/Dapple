@@ -141,7 +141,17 @@ export default function SettingsPage() {
         </Row>
       </section>
 
-      <PluginsPanel />
+      <div className="relative">
+        <div className="pointer-events-none select-none blur-sm opacity-50">
+          <PluginsPanel />
+        </div>
+        <div className="absolute inset-0 flex items-center justify-center rounded-3xl bg-black/40 backdrop-blur-[2px]">
+          <div className="rounded-2xl border border-white/10 bg-[#0d0d10]/90 px-6 py-4 text-center shadow-xl">
+            <p className="text-[14px] font-semibold text-white">Plugins &amp; Sources</p>
+            <p className="mt-1 text-[11.5px] text-mute">Coming soon — not available yet.</p>
+          </div>
+        </div>
+      </div>
 
       <section className="setting-card space-y-2 p-4">
         <h2 className="flex items-center gap-2 text-[12.5px] font-semibold">
