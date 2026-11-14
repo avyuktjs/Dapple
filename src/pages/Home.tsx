@@ -420,6 +420,10 @@ function PlaylistCard({
           rounded="rounded-none"
         />
         <div className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{ maskImage: "linear-gradient(to bottom, transparent, black 20%, black 100%)", WebkitMaskImage: "linear-gradient(to bottom, transparent, black 20%, black 100%)" }}
+        />
       </div>
       <p className="mt-2 truncate text-[11px] font-semibold uppercase tracking-widest text-white/35">
         {playlist.subtitle ?? "Playlist"}
