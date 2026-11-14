@@ -200,11 +200,12 @@ const DEFS: PluginDef[] = [
     kinds: ["discovery", "scrobbling"],
     description: "Similar-artist discovery plus now-playing updates and scrobbling.",
     homepage: "https://www.last.fm",
-    implemented: false,
+    implemented: true,
+    defaultEnabled: true,
     envKeys: { apiKey: "LASTFM_API_KEY" },
     fields: [
-      { key: "apiKey", label: "API key", type: "password", required: true },
-      { key: "username", label: "Username", type: "text", required: true },
+      { key: "apiKey", label: "API key (optional)", type: "password", required: false, placeholder: "Last.fm API key", hint: "Leave blank to use the server's default key." },
+      { key: "username", label: "Username (for scrobbling)", type: "text", required: false, placeholder: "Last.fm username" },
     ],
   },
   {
