@@ -153,10 +153,9 @@ export default function SettingsPage() {
         <div className="pointer-events-none select-none blur-sm opacity-50">
           <PluginsPanel />
         </div>
-        <div className="absolute inset-0 flex items-center justify-center rounded-3xl bg-black/40 backdrop-blur-[2px]">
-          <div className="rounded-2xl border border-white/10 bg-[#0d0d10]/90 px-6 py-4 text-center shadow-xl">
-            <p className="text-[14px] font-semibold text-white">Plugins &amp; Sources</p>
-            <p className="mt-1 text-[11.5px] text-mute">Coming soon — not available yet.</p>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className="rounded-xl border border-white/10 bg-[#0d0d10]/80 px-4 py-2 text-center">
+            <p className="text-[11.5px] font-medium text-white/70">Coming soon</p>
           </div>
         </div>
       </div>
