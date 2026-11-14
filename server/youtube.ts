@@ -24,7 +24,7 @@ interface YtEntry {
 
 const args = (): string[] => {
   const cfg = pluginConfig("youtube");
-  const out = ["--ignore-config", "--no-warnings"];
+  const out = ["--ignore-config", "--no-warnings", "--js-runtimes", "node"];
   if (cfg.cookies) out.push("--cookies", cfg.cookies);
   return out;
 };
@@ -32,9 +32,15 @@ const args = (): string[] => {
 const binary = (): string => (pluginConfig("youtube").binary || "yt-dlp").trim() || "yt-dlp";
 
 async function ytdlp(extra: string[], timeout: number): Promise<string> {
+  const env = { ...process.env };
+  // Ensure node is on PATH for yt-dlp's JS runtime
+  if (!env.PATH?.includes("/root/.nvm/versions/node")) {
+    env.PATH = `/root/.nvm/versions/node/v24.19.0/bin:${env.PATH ?? ""}`;
+  }
   const { stdout } = await run(binary(), [...args(), ...extra], {
     timeout,
     maxBuffer: 16 * 1024 * 1024,
+    env,
   });
   return stdout;
 }
