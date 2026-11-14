@@ -32,7 +32,11 @@ function sign(params: Record<string, string>): string {
 
 async function apiCall(method: string, params: Record<string, string>, signed = false): Promise<any> {
   const allParams: Record<string, string> = { ...params, method, api_key: API_KEY, format: "json" };
-  if (signed) allParams.api_sig = sign(params);
+  if (signed) {
+    // Signature is computed from ALL params except api_sig, sorted by key, + shared secret
+    const sigParams = { ...params, method, api_key: API_KEY };
+    allParams.api_sig = sign(sigParams);
+  }
   const body = new URLSearchParams(allParams);
   const res = await fetch(BASE, {
     method: "POST",
