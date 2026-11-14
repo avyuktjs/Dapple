@@ -250,7 +250,6 @@ export const usePlayer = create<State>((set, get) => {
     a.src = retry ? `${base}${base.includes("?") ? "&" : "?"}r=${Date.now()}` : base;
     a.load();
     a.playbackRate = get().rate;
-    a.volume = 0;
     try {
       await a.play();
       if (seq !== loadSeq) return;
