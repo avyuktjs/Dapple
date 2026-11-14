@@ -37,10 +37,10 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 /* Seek bar — Now Playing */
 .np-seek { appearance: none; height: 4px !important; border-radius: 999px; cursor: pointer; transition: height .18s ease; }
 .np-seek:hover { height: 6px !important; }
-.np-seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 4px; background: #fff; border: 2px solid #0a0a0c; box-shadow: 0 2px 8px rgb(0 0 0 / .45); transition: transform .15s ease, border-radius .15s ease; transform: rotate(45deg); }
-.np-seek::-webkit-slider-thumb:hover { transform: rotate(45deg) scale(1.12); border-radius: 3px; }
-.np-seek:active::-webkit-slider-thumb { transform: rotate(45deg) scale(1.02); }
-.np-seek::-moz-range-thumb { width: 14px; height: 14px; border: 2px solid #0a0a0c; border-radius: 4px; background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .45); }
+.np-seek::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 6px rgb(0 0 0 / .45); transition: transform .15s ease; transform: scale(1); }
+.np-seek::-webkit-slider-thumb:hover { transform: scale(1.15); }
+.np-seek:active::-webkit-slider-thumb { transform: scale(1.05); }
+.np-seek::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgb(0 0 0 / .45); }
 
 /* Animated "now playing" equalizer bars (list rows) */
 @keyframes eqbar { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
@@ -96,6 +96,13 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .np-chip-in {
   animation: np-chip-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+/* Long track titles drift to reveal the rest of the name, then back */
+@keyframes np-marquee {
+  0%, 10%   { transform: translateX(0); }
+  90%, 100% { transform: translateX(var(--np-shift, 0px)); }
+}
+.np-marquee { animation: np-marquee 10s ease-in-out infinite alternate; will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .np-marquee { animation: none; } }
 
 @utility glass { background: rgb(13 13 15 / .78); border: 1px solid var(--color-line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 @utility card-hover { transition: transform .22s cubic-bezier(.22,1,.36,1), background-color .18s; }
@@ -106,7 +113,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .side-rail .rail-item.active { background: transparent; }
 .mobile-dock { background: rgb(10 10 12 / .88); border-top: 1px solid #ffffff10; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 
-.nowbar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 60px; padding: 8px 17px; border: 1px solid #ffffff15; border-bottom: 0; border-radius: 7px 7px 0 0; background: linear-gradient(100deg, #302e2f 0%, #232223 56%, #181819 100%); box-shadow: 0 -12px 36px rgb(0 0 0 / .22); }
+.nowbar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 64px; padding: 10px 16px; background: transparent; border: none; border-radius: 0; box-shadow: none; z-index: 100; }
 .nowbar-track { display: flex; min-width: 0; align-items: center; gap: 12px; max-width: 340px; }
 .nowbar-transport { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
 .nowbar-control { display: inline-flex; align-items: center; justify-content: center; color: #f0f0f2; transition: color .16s, transform .16s; }
@@ -186,7 +193,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
   .nowbar { grid-template-columns: minmax(0, 1fr) auto; min-height: 60px; padding: 8px 12px; gap: 10px; }
   .nowbar-track { gap: 9px; }
   .nowbar-track img { width: 39px; height: 39px; }
-  .nowbar-track span span:last-child { font-size: 15px; }
+  .nowbar-track span span:last-child { font-size: 16px; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
   .nowbar-transport { gap: 10px; }
   .home-topbar { align-items: flex-end; }
   .home-topbar h1 { font-size: 28px; }

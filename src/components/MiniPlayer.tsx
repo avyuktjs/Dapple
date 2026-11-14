@@ -27,8 +27,8 @@ export function MiniPlayer() {
         <button aria-label={`Open ${current.title}`} className="nowbar-track" onClick={() => setShowNowPlaying(true)}>
           <Artwork src={current.artwork} alt="" className="h-11 w-11 shrink-0" rounded="rounded-md" eager size={150} />
           <span className="min-w-0 text-left">
-            <span className="block truncate text-[10px] font-medium uppercase tracking-[0.22em] text-zinc-400">{current.artist}</span>
-            <span className="block truncate text-lg font-semibold leading-tight text-zinc-100">{current.title}</span>
+            <span className="block truncate text-[10px] font-medium uppercase tracking-[0.22em] text-white/70">{current.artist}</span>
+            <span className="block truncate text-lg font-bold leading-tight text-white tracking-tight">{current.title}</span>
           </span>
         </button>
 
