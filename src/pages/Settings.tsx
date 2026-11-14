@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { useClerk, useUser } from "@clerk/react";
-import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield } from "lucide-react";
+import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield, Music2 } from "lucide-react";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
 import PluginsPanel from "../components/Plugins";
+import LastfmConnect from "../components/LastfmConnect";
 
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -139,6 +140,13 @@ export default function SettingsPage() {
             Off
           </button>
         </Row>
+      </section>
+
+      <section className="setting-card space-y-3 p-4">
+        <h2 className="flex items-center gap-2 text-[12.5px] font-semibold">
+          <Music2 size={14} className="text-accent" /> Last.fm scrobbling
+        </h2>
+        <LastfmConnect />
       </section>
 
       <div className="relative">
