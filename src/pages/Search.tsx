@@ -102,9 +102,17 @@ export default function SearchPage() {
   // alongside Dapple catalogue results, not in a separate section.
   const allTracks = useMemo(() => {
     if (!results) return [];
-    const merged = [...results.tracks];
-    const seen = new Set(merged.map((t) => t.id));
+    const merged: Track[] = [];
+    const seen = new Set<string>();
+    // Plugin tracks first (SoundCloud, YouTube, Deezer)
     for (const t of pluginTracks) {
+      if (!seen.has(t.id)) {
+        merged.push(t);
+        seen.add(t.id);
+      }
+    }
+    // Then Dapple catalogue results
+    for (const t of results.tracks) {
       if (!seen.has(t.id)) {
         merged.push(t);
         seen.add(t.id);
