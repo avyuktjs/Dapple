@@ -748,7 +748,7 @@ app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stre
   const sourceId = id.slice(sep + 1);
 
   const resolve = async () => {
-    const cached = streamUrlCache.get(id);
+    const cached = source === "soundcloud" ? undefined : streamUrlCache.get(id);
     if (cached) return cached;
     let url: string;
     if (source === "jiosaavn") {
@@ -766,7 +766,7 @@ app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stre
     } else {
       throw new Error("unknown_source");
     }
-    streamUrlCache.set(id, url);
+    if (source !== "soundcloud") streamUrlCache.set(id, url);
     return url;
   };
 
