@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search as SearchIcon, X, Loader2, Sparkles, Play, TrendingUp, Music2, Headphones, Heart, Moon, Disc3, PartyPopper, Mic2, Flame } from "lucide-react";
+import { Search as SearchIcon, X, Loader2, Sparkles, Play, Music2, Headphones, Heart, Moon, Disc3, PartyPopper, Mic2 } from "lucide-react";
 import type { Collection, Track } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";

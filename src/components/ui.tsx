@@ -189,25 +189,6 @@ export function ArtistName({
   );
 }
 
-export function CollectionCard({ c }: { c: Collection }) {
-  const round = c.kind === "artist";
-  return (
-    <Link to={collectionHref(c)} className="card-hover group block w-[146px] shrink-0 sm:w-[158px]">
-      <div className="relative">
-        <Artwork
-          src={c.artwork}
-          alt={c.title}
-          rounded={round ? "rounded-full" : "rounded-xl"}
-          className="aspect-square w-full shadow-lg shadow-black/40"
-        />
-        <div className="pointer-events-none absolute inset-0 rounded-xl bg-black/0 transition group-hover:bg-black/10" />
-      </div>
-      <p className="mt-2 truncate text-[12.5px] font-medium text-white/90">{c.title}</p>
-      <p className="truncate text-[11px] capitalize text-mute">{c.subtitle ?? c.kind}</p>
-    </Link>
-  );
-}
-
 export function MediaCard({ item, onOpen }: { item: Collection; onOpen: () => void }) {
   const round = item.kind === "artist";
   return (
