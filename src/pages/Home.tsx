@@ -407,23 +407,26 @@ function PlaylistCard({
   playlist: Collection;
   onOpen: () => void;
 }) {
+  const isEditorial = /c\.saavncdn\.com\/editorial\//.test(playlist.artwork ?? "");
   return (
     <button
       onClick={onOpen}
       className="group w-[150px] shrink-0 text-left sm:w-[164px]"
     >
       <div className="relative overflow-hidden rounded-xl" style={{ aspectRatio: "1" }}>
-        <Artwork
-          src={playlist.artwork}
-          alt={playlist.title}
-          className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.03]"
-          rounded="rounded-none"
-        />
+        {isEditorial ? (
+          <div
+            className="absolute inset-0 bg-gradient-to-bottom from-[#0a0c12] via-[#111318] to-[#080a12]"
+          />
+        ) : (
+          <Artwork
+            src={playlist.artwork}
+            alt={playlist.title}
+            className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.03]"
+            rounded="rounded-none"
+          />
+        )}
         <div className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{ maskImage: "linear-gradient(to bottom, transparent, black 20%, black 100%)", WebkitMaskImage: "linear-gradient(to bottom, transparent, black 20%, black 100%)" }}
-        />
       </div>
       <p className="mt-2 truncate text-[11px] font-semibold uppercase tracking-widest text-white/35">
         {playlist.subtitle ?? "Playlist"}
