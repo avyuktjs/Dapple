@@ -460,6 +460,72 @@ app.get("/api/health", async () => ({
   upstream: "dapple",
 }));
 
+/*** ---------- Last.fm scrobbling ---------- ***/
+
+app.get("/api/lastfm/auth/token", async (req, reply) => {
+  try {
+    const { getToken } = await import("./lastfm-scrobble.ts");
+    const result = await getToken();
+    return result;
+  } catch (err) {
+    return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
+  }
+});
+
+app.get<{ Querystring: { token?: string } }>("/api/lastfm/auth/session", async (req, reply) => {
+  const token = (req.query.token ?? "").trim();
+  if (!token) return reply.code(400).send({ error: "missing_token" });
+  try {
+    const { getSession } = await import("./lastfm-scrobble.ts");
+    const result = await getSession(token);
+    return result;
+  } catch (err) {
+    return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
+  }
+});
+
+app.get("/api/lastfm/session", async () => {
+  const { getStoredSession, isConfigured } = await import("./lastfm-scrobble.ts");
+  const session = getStoredSession();
+  return { configured: isConfigured(), username: session.username };
+});
+
+app.post<{ Body: { track?: { artist: string; title: string; album?: string; duration?: number } } }>(
+  "/api/lastfm/scrobble",
+  async (req, reply) => {
+    const track = req.body?.track;
+    if (!track?.artist || !track?.title) return reply.code(400).send({ error: "missing_track" });
+    try {
+      const { scrobble } = await import("./lastfm-scrobble.ts");
+      const ok = await scrobble(track);
+      return { ok };
+    } catch (err) {
+      return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
+    }
+  },
+);
+
+app.post<{ Body: { track?: { artist: string; title: string; album?: string; duration?: number } } }>(
+  "/api/lastfm/nowplaying",
+  async (req, reply) => {
+    const track = req.body?.track;
+    if (!track?.artist || !track?.title) return reply.code(400).send({ error: "missing_track" });
+    try {
+      const { updateNowPlaying } = await import("./lastfm-scrobble.ts");
+      const ok = await updateNowPlaying(track);
+      return { ok };
+    } catch (err) {
+      return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
+    }
+  },
+);
+
+app.post("/api/lastfm/logout", async () => {
+  const { clearSession } = await import("./lastfm-scrobble.ts");
+  clearSession();
+  return { ok: true };
+});
+
 app.get("/api/home", async () => {
   try {
     return await swr(homeSwr, "home", 2 * 60_000, 60 * 60_000, () => jiosaavn.home());
