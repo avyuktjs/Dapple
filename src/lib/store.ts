@@ -38,6 +38,31 @@ const sameSong = (a: string, b: string): boolean => {
 
 const excludedByTitle = (titles: string[], n: string) => titles.some((t) => sameSong(t, n));
 
+/**
+ * Playback ordering for catalog lists that can hold many uploads of the same
+ * recording — searching a song title returns the original plus every cover,
+ * lofi flip, and re-upload. Keep the selected upload, then one entry per
+ * distinct song, so tapping a result doesn't play the same song five times in
+ * a row. The visible results list stays untouched; "Play all" uses this too.
+ */
+export function dedupeSongVersions(list: Track[], seedId?: string): Track[] {
+  const seed = seedId ? list.find((t) => t.id === seedId) : undefined;
+  const seedTitle = seed ? normTitle(seed.title) : "";
+  const out: Track[] = [];
+  const seen: string[] = [];
+  for (const track of list) {
+    const n = normTitle(track.title);
+    const isSeed = !!seed && track.id === seed.id;
+    // Drop every other version/re-upload of the song the user picked.
+    if (!isSeed && n && seedTitle && sameSong(n, seedTitle)) continue;
+    // Then keep only the first upload of each remaining distinct song.
+    if (!isSeed && n && excludedByTitle(seen, n)) continue;
+    out.push(track);
+    if (n) seen.push(n);
+  }
+  return out.length ? out : list.slice(0, 1);
+}
+
 /** Full exclusion: current + queue + recent listening history (preferred — avoids staleness). */
 const collectExclusions = (s: {
   current: Track | null;

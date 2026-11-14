@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search as SearchIcon, X, Loader2, Sparkles, Play, Music2, Headphones, Heart, Moon, Disc3, PartyPopper, Mic2 } from "lucide-react";
 import type { Collection, Track } from "../../shared/types";
 import { api } from "../lib/api";
-import { usePlayer } from "../lib/store";
+import { dedupeSongVersions, usePlayer } from "../lib/store";
 import { Empty, MediaCard, Shelf, TrackRow } from "../components/ui";
 
 const WIDGETS: {
@@ -160,7 +160,7 @@ export default function SearchPage() {
               <h2 className="text-[15px] font-semibold">Tracks</h2>
               {results.tracks.length > 1 && (
                 <button
-                  onClick={() => playCollection(results.tracks, 0)}
+                  onClick={() => playCollection(dedupeSongVersions(results.tracks), 0)}
                   className="rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-ink"
                 >
                   Play all
@@ -172,7 +172,15 @@ export default function SearchPage() {
             ) : (
               <div className="grid grid-cols-1 gap-1 md:grid-cols-2 md:gap-x-6">
                 {results.tracks.map((t, i) => (
-                  <TrackRow key={t.id} track={t} index={i} onPlay={() => play(t, results.tracks, i)} />
+                  <TrackRow
+                    key={t.id}
+                    track={t}
+                    index={i}
+                    onPlay={() => {
+                      const queue = dedupeSongVersions(results.tracks, t.id);
+                      play(t, queue, queue.findIndex((x) => x.id === t.id));
+                    }}
+                  />
                 ))}
               </div>
             )}
