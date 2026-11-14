@@ -65,6 +65,39 @@ export default function SearchPage() {
   );
   const artists = useMemo(() => results?.collections.filter((c) => c.kind === "artist") ?? [], [results]);
 
+  // Extra results from enabled streaming plugins (SoundCloud, YouTube…).
+  const [pluginTracks, setPluginTracks] = useState<Track[]>([]);
+  useEffect(() => {
+    if (!results || !q.trim()) {
+      setPluginTracks([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { plugins } = await api.plugins();
+        const active = new Set(plugins.filter((p) => p.status === "active").map((p) => p.id));
+        const jobs: Promise<Track[]>[] = [];
+        if (active.has("soundcloud")) {
+          jobs.push(api.soundcloudSearch(q).then((r) => r.tracks).catch(() => []));
+        }
+        if (active.has("youtube")) {
+          jobs.push(api.youtubeSearch(q).then((r) => r.tracks).catch(() => []));
+        }
+        if (active.has("deezer")) {
+          jobs.push(api.deezerSearch(q).then((r) => r.tracks).catch(() => []));
+        }
+        const lists = await Promise.all(jobs);
+        if (!cancelled) setPluginTracks(lists.flat());
+      } catch {
+        if (!cancelled) setPluginTracks([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [q, results]);
+
   return (
     <div className="space-y-6">
       <div className="sticky top-[52px] z-10 -mx-4 bg-ink/85 px-4 py-2 backdrop-blur md:static md:mx-0 md:bg-transparent md:px-0 md:py-0 md:backdrop-blur-none">
@@ -185,6 +218,17 @@ export default function SearchPage() {
               </div>
             )}
           </section>
+
+          {pluginTracks.length > 0 && (
+            <section>
+              <h2 className="mb-2 text-[15px] font-semibold">From plugins</h2>
+              <div className="grid grid-cols-1 gap-1 md:grid-cols-2 md:gap-x-6">
+                {pluginTracks.map((t, i) => (
+                  <TrackRow key={t.id} track={t} index={i} onPlay={() => play(t, pluginTracks, i)} />
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

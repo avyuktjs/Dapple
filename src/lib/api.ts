@@ -85,6 +85,12 @@ export const api = {
 
   rescanLocal: () => json<{ count: number }>("/api/local/rescan", { method: "POST" }),
   health: () => json<{ ok: boolean; app?: string; musicDir: string; sources: string[]; upstream?: string }>("/api/health"),
+  soundcloudSearch: (q: string) =>
+    json<{ tracks: Track[] }>(`/api/soundcloud/search?q=${encodeURIComponent(q)}`),
+  youtubeSearch: (q: string) =>
+    json<{ tracks: Track[] }>(`/api/youtube/search?q=${encodeURIComponent(q)}`),
+  deezerSearch: (q: string) =>
+    json<{ tracks: Track[] }>(`/api/deezer/search?q=${encodeURIComponent(q)}`),
   plugins: () => json<{ plugins: PluginInfo[] }>("/api/plugins"),
   updatePlugin: (id: string, patch: { enabled?: boolean; config?: Record<string, string> }) =>
     json<{ plugin: PluginInfo }>(`/api/plugins/${encodeURIComponent(id)}`, {

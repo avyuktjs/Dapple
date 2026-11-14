@@ -9,6 +9,17 @@ import { usePlayer } from "../lib/store";
 
 export { fmtTime };
 
+const SOURCE_LABEL: Record<string, string> = {
+  soundcloud: "SoundCloud",
+  youtube: "YouTube",
+  deezer: "Deezer",
+  bandcamp: "Bandcamp",
+  subsonic: "Subsonic",
+  khinsider: "KHInsider",
+  audius: "Audius",
+  itunes: "iTunes",
+};
+
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 function useAuthGate() {
@@ -564,6 +575,11 @@ export function TrackRow(props: any) {
         <p className={`truncate text-[13px] font-medium ${active ? "text-accent" : "text-white/90"}`}>{t.title}</p>
         <p className="truncate text-[11px] text-mute">{t.artist}{t.album ? ` · ${t.album}` : ""}</p>
       </div>
+      {t.source !== "jiosaavn" && t.source !== "local" && (
+        <span className="shrink-0 rounded border border-white/10 bg-white/[0.05] px-1 py-px text-[9px] font-medium uppercase tracking-wide text-white/45">
+          {SOURCE_LABEL[t.source] ?? t.source}
+        </span>
+      )}
       <span className="shrink-0 text-[10.5px] tabular-nums text-mute">{fmtTime(t.duration)}</span>
       <TrackOptionsMenuButton track={t} queue={rowQueue} index={i} compact className="shrink-0" />
     </div>

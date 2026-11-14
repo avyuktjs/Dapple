@@ -35,6 +35,7 @@ interface PluginDef {
 interface PluginState {
   enabled: boolean;
   config: Record<string, string>;
+  configured?: boolean;
 }
 
 const DEFS: PluginDef[] = [
@@ -54,15 +55,15 @@ const DEFS: PluginDef[] = [
     description: "Search and stream public SoundCloud tracks, including indie uploads and remixes.",
     homepage: "https://soundcloud.com",
     implemented: true,
-    envKeys: { clientId: "SOUNDCLOUD_CLIENT_ID" },
+    defaultEnabled: true,
     fields: [
       {
         key: "clientId",
-        label: "client_id",
+        label: "client_id (optional)",
         type: "password",
-        required: true,
+        required: false,
         placeholder: "SoundCloud API client_id",
-        hint: "From a logged-in soundcloud.com session (network tab → api-v2 requests).",
+        hint: "Leave blank to auto-extract from SoundCloud. Override only if extraction fails.",
       },
     ],
   },
@@ -73,6 +74,7 @@ const DEFS: PluginDef[] = [
     description: "Search YouTube and play the audio track through yt-dlp on the server.",
     homepage: "https://github.com/yt-dlp/yt-dlp",
     implemented: true,
+    defaultEnabled: true,
     fields: [
       {
         key: "binary",
@@ -172,11 +174,12 @@ const DEFS: PluginDef[] = [
   },
   {
     id: "deezer",
-    name: "Deezer dashboard",
-    kinds: ["dashboard", "metadata"],
-    description: "Charts, trending artists, editorial playlists and new releases.",
+    name: "Deezer",
+    kinds: ["dashboard", "metadata", "streaming"],
+    description: "Charts, trending artists, editorial playlists and new releases. 30-second previews.",
     homepage: "https://www.deezer.com",
-    implemented: false,
+    implemented: true,
+    defaultEnabled: true,
     fields: [],
   },
   {
@@ -242,9 +245,12 @@ const loadState = (def: PluginDef): PluginState => {
   if (!raw) return { enabled: !!def.defaultEnabled, config: {} };
   try {
     const parsed = JSON.parse(raw) as Partial<PluginState>;
+    // If the user never explicitly configured this plugin, use the current default
+    const explicitlyConfigured = parsed.configured === true;
     return {
-      enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : !!def.defaultEnabled,
+      enabled: explicitlyConfigured ? (typeof parsed.enabled === "boolean" ? parsed.enabled : !!def.defaultEnabled) : !!def.defaultEnabled,
       config: parsed.config && typeof parsed.config === "object" ? parsed.config : {},
+      configured: explicitlyConfigured,
     };
   } catch {
     return { enabled: !!def.defaultEnabled, config: {} };
@@ -372,7 +378,10 @@ export function updatePlugin(
   if (!def) return null;
   const state = loadState(def);
 
-  if (typeof patch.enabled === "boolean" && !def.locked) state.enabled = patch.enabled;
+  if (typeof patch.enabled === "boolean" && !def.locked) {
+    state.enabled = patch.enabled;
+    state.configured = true;
+  }
 
   if (patch.config && typeof patch.config === "object") {
     for (const field of def.fields) {
@@ -382,6 +391,7 @@ export function updatePlugin(
       if (!value) delete state.config[field.key];
       else state.config[field.key] = value;
     }
+    state.configured = true;
   }
 
   saveState(def, state);

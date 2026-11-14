@@ -1003,6 +1003,30 @@ app.get<{ Params: { id: string }; Querystring: {} }>("/api/soundcloud/preview/:i
   }
 });
 
+/*** ---------- Deezer ---------- ***/
+
+app.get<{ Querystring: { q?: string } }>("/api/deezer/search", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  if (!q) return reply.code(400).send({ error: "missing_query" });
+  try {
+    const data = await import("./deezer.ts");
+    const tracks = await data.deezer.search(q);
+    return { tracks, source: "deezer" };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get("/api/deezer/chart", async (req, reply) => {
+  try {
+    const data = await import("./deezer.ts");
+    const chart = await data.deezer.chart();
+    return { tracks: chart.tracks, albums: chart.albums, artists: chart.artists };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
 /*** ---------- YouTube ---------- ***/
 
 app.get<{ Querystring: { q?: string } }>("/api/youtube/search", async (req, reply) => {

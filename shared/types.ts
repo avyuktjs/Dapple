@@ -9,6 +9,7 @@ export type SourceId =
   | "bandcamp"
   | "subsonic"
   | "khinsider"
+  | "deezer"
   | "local";
 
 export type PluginKind =
