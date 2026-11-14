@@ -96,6 +96,26 @@ function raw320(s: JioSong): boolean {
   return v === true || v === "true";
 }
 
+/**
+ * Direct CDN URL for a song, when the payload already carries the encrypted
+ * media URL (list/search/artist/album responses all do). Embedding this in the
+ * Track lets the browser start audio without a round trip to our API — the
+ * single biggest playback-startup win.
+ */
+function directMediaUrl(s: JioSong): string | undefined {
+  const enc = rawEncrypted(s);
+  if (!enc) return undefined;
+  try {
+    let url = decryptMediaUrl(enc);
+    if (raw320(s)) url = url.replace(/_\d+\.mp4/, "_320.mp4");
+    // Never hand the browser a mixed-content URL.
+    url = url.replace(/^http:/i, "https:");
+    return /^https?:\/\//i.test(url) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function rawAlbumId(s: JioSong): string | undefined {
   return s.albumid ?? s.album_id ?? s.more_info?.album_id;
 }
@@ -145,6 +165,7 @@ export function toTrack(s: JioSong): Track {
     duration: rawDuration(s),
     playable: Boolean(rawEncrypted(s)),
     language: typeof s.language === "string" && s.language ? s.language.toLowerCase() : undefined,
+    streamUrl: directMediaUrl(s),
   };
 }
 
@@ -281,10 +302,8 @@ export const jiosaavn = {
 
   streamUrl: async (id: string): Promise<string> => {
     const d = await songDetails(id);
-    const enc = rawEncrypted(d);
-    if (!enc) throw new Error("no_encrypted_url");
-    let url = decryptMediaUrl(enc);
-    if (raw320(d)) url = url.replace(/_\d+\.mp4/, "_320.mp4");
+    const url = directMediaUrl(d);
+    if (!url) throw new Error("no_encrypted_url");
     return url;
   },
 

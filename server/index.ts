@@ -737,7 +737,7 @@ app.get<{ Querystring: Record<string, string> }>("/api.php", async (req, reply) 
  *  from an edge near the listener instead of pulling every byte through this
  *  server. `?dl=1` keeps the proxied path for explicit offline downloads, where
  *  a stable same-origin response is needed by the service worker cache. */
-app.get<{ Params: Id; Querystring: { dl?: string } }>("/api/stream/:id", async (req, reply) => {
+app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stream/:id", async (req, reply) => {
   const id = req.params.id;
   const range = req.headers.range;
   const download = req.query.dl === "1";
@@ -754,13 +754,17 @@ app.get<{ Params: Id; Querystring: { dl?: string } }>("/api/stream/:id", async (
 
   let upstreamUrl: string;
   try {
+    // `fresh=1` is the client's recovery path when an embedded CDN URL died.
+    if (req.query.fresh === "1") streamUrlCache.del(id);
     upstreamUrl = await resolve();
   } catch (err) {
     return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
   }
 
   if (!download) {
-    reply.header("cache-control", "no-store");
+    // Cache the redirect so repeat plays (and the client's fallback path) skip
+    // this hop entirely. Aligned with the server-side URL cache TTL.
+    reply.header("cache-control", "public, max-age=1200");
     return reply.redirect(upstreamUrl, 302);
   }
 

@@ -246,8 +246,13 @@ export const usePlayer = create<State>((set, get) => {
     set({ loading: true, error: null, position: 0, duration: track.duration || 0, lyrics: null, lyricsLoading: true });
     // Guard against 'ended' firing on the old src as we swap it out
     loadingNewSrc = true;
-    const base = streamUrl(track.id, get().downloaded.includes(track.id));
-    a.src = retry ? `${base}${base.includes("?") ? "&" : "?"}r=${Date.now()}` : base;
+    const downloaded = get().downloaded.includes(track.id);
+    // Prefer the direct CDN URL embedded in the track — no API round trip and
+    // no service-worker hop before the audio starts. On retry, fall back to
+    // the proxy with `fresh=1`, which re-resolves a valid URL server-side.
+    const direct = !downloaded && !retry ? track.streamUrl : undefined;
+    const base = direct ?? streamUrl(track.id, downloaded);
+    a.src = retry && !downloaded ? `${base}${base.includes("?") ? "&" : "?"}fresh=1` : base;
     a.load();
     a.playbackRate = get().rate;
     try {
@@ -765,7 +770,8 @@ if (typeof window !== "undefined") {
     const position = typeof saved.position === "number" && saved.position > 0 ? saved.position : 0;
 
     a.preload = "metadata";
-    a.src = streamUrl(current.id, usePlayer.getState().downloaded.includes(current.id));
+    const downloaded = usePlayer.getState().downloaded.includes(current.id);
+    a.src = !downloaded && current.streamUrl ? current.streamUrl : streamUrl(current.id, downloaded);
     a.load();
     a.volume = usePlayer.getState().muted ? 0 : Math.min(1, Math.max(0, usePlayer.getState().volume));
     a.playbackRate = usePlayer.getState().rate;

@@ -64,7 +64,8 @@ export default defineConfig({
             urlPattern: /\/api\/(home|search|tracks|collections|related|lyrics)/,
             handler: "StaleWhileRevalidate",
             options: {
-              cacheName: "sonora-api",
+              // v2: payloads now embed direct stream URLs for instant playback.
+              cacheName: "dapple-api-v2",
               expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 12 },
               cacheableResponse: { statuses: [200] },
             },
