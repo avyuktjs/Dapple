@@ -742,12 +742,30 @@ app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stre
   const range = req.headers.range;
   const download = req.query.dl === "1";
 
-  if (!id.startsWith("jiosaavn:")) return reply.code(400).send({ error: "unknown_source" });
+  const sep = id.indexOf(":");
+  if (sep < 0) return reply.code(400).send({ error: "unknown_source" });
+  const source = id.slice(0, sep);
+  const sourceId = id.slice(sep + 1);
 
   const resolve = async () => {
     const cached = streamUrlCache.get(id);
     if (cached) return cached;
-    const url = await jiosaavn.streamUrl(id.slice("jiosaavn:".length));
+    let url: string;
+    if (source === "jiosaavn") {
+      url = await jiosaavn.streamUrl(sourceId);
+    } else if (source === "soundcloud") {
+      const { pluginEnabled } = await import("./plugins.ts");
+      if (!pluginEnabled("soundcloud")) throw new Error("plugin_disabled");
+      const sc = await import("./soundcloud.ts");
+      url = await sc.soundcloud.previewUrl(sourceId);
+    } else if (source === "youtube") {
+      const { pluginEnabled } = await import("./plugins.ts");
+      if (!pluginEnabled("youtube")) throw new Error("plugin_disabled");
+      const yt = await import("./youtube.ts");
+      url = await yt.youtube.streamUrl(sourceId);
+    } else {
+      throw new Error("unknown_source");
+    }
     streamUrlCache.set(id, url);
     return url;
   };
@@ -761,7 +779,9 @@ app.get<{ Params: Id; Querystring: { dl?: string; fresh?: string } }>("/api/stre
     return reply.code(502).send({ error: "upstream_failed", detail: String(err) });
   }
 
-  if (!download) {
+  if (!download && source !== "youtube") {
+    // YouTube's googlevideo URLs are locked to the resolving server's IP, so
+    // they must be proxied; every other source can redirect straight to CDN.
     // Cache the redirect so repeat plays (and the client's fallback path) skip
     // this hop entirely. Aligned with the server-side URL cache TTL.
     reply.header("cache-control", "public, max-age=1200");
