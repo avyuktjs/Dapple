@@ -1,6 +1,59 @@
 /** Shared contract between the API server and the web client. */
 
-export type SourceId = "jiosaavn" | "audius" | "itunes" | "soundcloud" | "local";
+export type SourceId =
+  | "jiosaavn"
+  | "audius"
+  | "itunes"
+  | "soundcloud"
+  | "youtube"
+  | "bandcamp"
+  | "subsonic"
+  | "khinsider"
+  | "local";
+
+export type PluginKind =
+  | "streaming"
+  | "metadata"
+  | "dashboard"
+  | "playlists"
+  | "lyrics"
+  | "discovery"
+  | "scrobbling"
+  | "everything";
+
+export interface PluginConfigField {
+  key: string;
+  label: string;
+  type: "text" | "password" | "url" | "number";
+  placeholder?: string;
+  hint?: string;
+  required?: boolean;
+}
+
+export type PluginStatus = "active" | "off" | "needs-setup" | "coming-soon" | "unavailable";
+
+export interface PluginInfo {
+  id: string;
+  name: string;
+  kinds: PluginKind[];
+  description: string;
+  homepage?: string;
+  configFields: PluginConfigField[];
+  /** Provider code is wired into Dapple and can be enabled. */
+  implemented: boolean;
+  /** Built-in plugin — always on and cannot be disabled. */
+  locked: boolean;
+  enabled: boolean;
+  configured: boolean;
+  status: PluginStatus;
+  /** Non-secret configuration values. */
+  config: Record<string, string>;
+  /** Password fields that already have a stored value. */
+  hasSecret: Record<string, boolean>;
+  /** Why the plugin is not active, when it isn't. */
+  note?: string;
+}
+
 
 export interface Track {
   /** Globally unique: `<source>:<sourceId>` */

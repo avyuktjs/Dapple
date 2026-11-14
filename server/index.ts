@@ -954,3 +954,64 @@ if (existsSync(dist)) {
 
 await app.listen({ port: PORT, host: "0.0.0.0" });
 console.log(`Dapple API on http://127.0.0.1:${PORT}`);
+/*** ---------- SoundCloud ---------- ***/
+
+app.get<{ Querystring: { q?: string } }>("/api/soundcloud/search", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  if (!q) return reply.code(400).send({ error: "missing_query" });
+  try {
+    const data = await import("./soundcloud.ts");
+    const tracks = await data.soundcloud.search(q);
+    return { tracks, source: "soundcloud" };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get<{ Params: { id: string }; Querystring: {} }>("/api/soundcloud/tracks/:id", async (req, reply) => {
+  const { params: { id } } = req;
+  try {
+    const data = await import("./soundcloud.ts");
+    const t = await data.soundcloud.track(id);
+    return { track: t, source: "soundcloud" };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get<{ Params: { id: string }; Querystring: {} }>("/api/soundcloud/preview/:id", async (req, reply) => {
+  const { params: { id } } = req;
+  try {
+    const data = await import("./soundcloud.ts");
+    const url = await data.soundcloud.previewUrl(id);
+    return { previewUrl: url };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+/*** ---------- YouTube ---------- ***/
+
+app.get<{ Querystring: { q?: string } }>("/api/youtube/search", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  if (!q) return reply.code(400).send({ error: "missing_query" });
+  try {
+    const data = await import("./youtube.ts");
+    const tracks = await data.youtube.search(q);
+    return { tracks, source: "youtube" };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get<{ Params: { id: string }; Querystring: {} }>("/api/youtube/stream/:id", async (req, reply) => {
+  const { params: { id } } = req;
+  try {
+    const data = await import("./youtube.ts");
+    const url = await data.youtube.streamUrl(id);
+    return { streamUrl: url };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+

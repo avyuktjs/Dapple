@@ -1,4 +1,5 @@
 import type { Collection, CollectionDetail, Track } from "../shared/types.ts";
+import { pluginConfig } from "./plugins.ts";
 
 interface ScTrack {
   id: number;
@@ -17,13 +18,26 @@ interface ScSearch {
   next_href?: string | null;
 }
 
-const CLIENT_ID = process.env.SOUNDCLOUD_CLIENT_ID ?? "";
+interface ScStreams {
+  http_mp3_128_url?: string;
+  hls_mp3_128_url?: string;
+  preview_mp3_128_url?: string;
+  transcodings?: {
+    url: string;
+    preset?: string;
+    format?: { protocol?: string; mime_type?: string };
+  }[];
+}
 
 const BASE = "https://api-v2.soundcloud.com";
 
+const clientId = (): string =>
+  (pluginConfig("soundcloud").clientId ?? process.env.SOUNDCLOUD_CLIENT_ID ?? "").trim();
+
 async function api<T>(path: string): Promise<T> {
-  if (!CLIENT_ID) throw new Error("no_client_id");
-  const url = `${BASE}${path}${path.includes("?") ? "&" : "?"}client_id=${encodeURIComponent(CLIENT_ID)}`;
+  const id = clientId();
+  if (!id) throw new Error("no_client_id");
+  const url = `${BASE}${path}${path.includes("?") ? "&" : "?"}client_id=${encodeURIComponent(id)}`;
   const res = await fetch(url, {
     headers: { "user-agent": "Dapple/0.1" },
     signal: AbortSignal.timeout(12_000),
@@ -50,10 +64,10 @@ export function toTrack(t: ScTrack): Track {
 }
 
 export const soundcloud = {
-  configured: (): boolean => Boolean(CLIENT_ID),
+  configured: (): boolean => Boolean(clientId()),
 
   search: async (query: string): Promise<{ tracks: Track[]; collections: Collection[] }> => {
-    if (!CLIENT_ID) return { tracks: [], collections: [] };
+    if (!clientId()) return { tracks: [], collections: [] };
     const body = await api<ScSearch>(
       `/search/tracks?q=${encodeURIComponent(query)}&limit=25`,
     );
@@ -69,12 +83,33 @@ export const soundcloud = {
   },
 
   previewUrl: async (id: string): Promise<string> => {
-    const body = await api<{ http_mp3_128_url?: string; hls_mp3_128_url?: string }>(
-      `/tracks/${encodeURIComponent(id)}/streams`,
-    );
-    const url = body.http_mp3_128_url ?? body.hls_mp3_128_url;
-    if (!url) throw new Error("no_stream");
-    return url;
+    const body = await api<ScStreams>(`/tracks/${encodeURIComponent(id)}/streams`);
+
+    // Progressive MP3 is the only format every browser plays directly. Some
+    // entries are direct CDN files, others are API endpoints returning `{url}`.
+    const resolve = async (url?: string): Promise<string | null> => {
+      if (!url) return null;
+      if (!url.includes("api-v2.soundcloud.com")) return url;
+      try {
+        const out = await api<{ url?: string }>(url.replace(BASE, ""));
+        return out.url ?? null;
+      } catch {
+        return null;
+      }
+    };
+
+    const progressive =
+      body.transcodings?.find(
+        (t) => t.format?.protocol === "progressive" && /mpeg/i.test(t.format?.mime_type ?? ""),
+      )?.url;
+    for (const candidate of [body.http_mp3_128_url, body.preview_mp3_128_url, progressive]) {
+      const url = await resolve(candidate);
+      if (url) return url;
+    }
+
+    // HLS fallback — Safari can play it; other browsers may not.
+    if (body.hls_mp3_128_url) return body.hls_mp3_128_url;
+    throw new Error("no_stream");
   },
 
   collection: async (_id: string): Promise<CollectionDetail> => {

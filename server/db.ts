@@ -33,6 +33,10 @@ db.exec(`
     payload   TEXT NOT NULL,
     played_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
 `);
 
 const q = {
@@ -62,6 +66,12 @@ const q = {
   histTrim: db.prepare(
     "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY played_at DESC LIMIT 500)",
   ),
+
+  setGet: db.prepare("SELECT value FROM settings WHERE key = ?"),
+  setPut: db.prepare(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  ),
+  setDel: db.prepare("DELETE FROM settings WHERE key = ?"),
 };
 
 const parse = (payload: string): Track => JSON.parse(payload) as Track;
@@ -113,4 +123,14 @@ export const history = {
       track: parse(r.payload as string),
       playedAt: r.played_at as number,
     })),
+};
+
+/** Small key/value store for app settings (plugin state, credentials, flags). */
+export const settings = {
+  get: (key: string): string | null => {
+    const row = q.setGet.get(key);
+    return row ? (row.value as string) : null;
+  },
+  set: (key: string, value: string) => void q.setPut.run(key, value),
+  del: (key: string) => void q.setDel.run(key),
 };
