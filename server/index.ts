@@ -1166,6 +1166,52 @@ app.get<{ Params: { id: string } }>("/api/musicbrainz/artist/:id", async (req, r
   }
 });
 
+/*** ---------- Discogs ---------- ***/
+
+app.get<{ Querystring: { q?: string } }>("/api/discogs/search/artist", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  if (!q) return reply.code(400).send({ error: "missing_query" });
+  try {
+    const { searchArtist } = await import("./discogs.ts");
+    const artists = await searchArtist(q);
+    return { results: artists };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get<{ Querystring: { q?: string } }>("/api/discogs/search/release", async (req, reply) => {
+  const q = (req.query.q ?? "").trim();
+  if (!q) return reply.code(400).send({ error: "missing_query" });
+  try {
+    const { searchRelease } = await import("./discogs.ts");
+    const releases = await searchRelease(q);
+    return { results: releases };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get<{ Params: { id: string } }>("/api/discogs/artist/:id", async (req, reply) => {
+  try {
+    const { getArtist } = await import("./discogs.ts");
+    const artist = await getArtist(req.params.id);
+    return { artist };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
+app.get<{ Params: { id: string } }>("/api/discogs/release/:id", async (req, reply) => {
+  try {
+    const { getRelease } = await import("./discogs.ts");
+    const release = await getRelease(req.params.id);
+    return { release };
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
 /*** ---------- YouTube ---------- ***/
 
 app.get<{ Querystring: { q?: string } }>("/api/youtube/search", async (req, reply) => {

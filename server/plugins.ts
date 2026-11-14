@@ -158,11 +158,12 @@ const DEFS: PluginDef[] = [
     id: "discogs",
     name: "Discogs",
     kinds: ["metadata"],
-    description: "Artist and release metadata, credits and cover art.",
+    description: "Artist and release metadata, credits and cover art. Works without credentials (public data).",
     homepage: "https://www.discogs.com",
-    implemented: false,
+    implemented: true,
+    defaultEnabled: true,
     fields: [
-      { key: "token", label: "Personal access token", type: "password", required: true },
+      { key: "personalToken", label: "Personal access token (optional)", type: "password", required: false, placeholder: "Discogs personal access token", hint: "From discogs.com/settings/developers. Improves rate limits." },
     ],
   },
   {
