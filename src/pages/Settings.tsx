@@ -198,7 +198,7 @@ export default function SettingsPage() {
         </h2>
         <p className="text-[11.5px] leading-relaxed text-mute">
           Sources are managed in <span className="text-white/80">Plugins &amp; sources</span> above.
-          JioSaavn remains the built-in catalogue; SoundCloud and YouTube are available as
+          Dapple ships with its built-in music catalogue; SoundCloud and YouTube are available as
           opt-in streaming providers.
         </p>
         {health && (
