@@ -301,16 +301,6 @@ function relatedTracks(track: Track): Promise<Track[]> {
 let scrobbleSentFor: string | null = null;
 let songStartTs = 0; // epoch seconds when the current song started
 
-/** Whether the user wants now-playing / scrobble events sent to Last.fm (per-device). */
-const lfNowPlayingPref = () => {
-  try {
-    // Default OFF: Last.fm has no "clear now-playing" API, so the status sticks on
-    // the profile. Users can re-enable it in Settings.
-    return localStorage.getItem("dapple.lastfm.nowplaying") === "1";
-  } catch {
-    return false;
-  }
-};
 const lfScrobblePref = () => {
   try {
     return localStorage.getItem("dapple.lastfm.scrobble") !== "0";
@@ -403,12 +393,8 @@ export const usePlayer = create<State>((set, get) => {
       a.volume = effectiveVolume();
       set({ playing: true, loading: false });
       startTicker(tickerCb);
-      // Last.fm: report the now-playing track (best effort).
-      if (lfNowPlayingPref()) {
-        // Last.fm: report the now-playing track (best effort; default OFF because
-        // Last.fm can't clear the now-playing status once set).
-        void api.lastfmNowPlaying({ artist: track.artist, title: track.title, album: track.album ?? undefined, duration: track.duration }).catch(() => {});
-      }
+      // Dapple deliberately never sends track.updateNowPlaying to Last.fm:
+      // there is no API to clear the now-playing banner once it is set.
       // Recent plays live in the browser (localStorage) — this device decides its own list.
       set((s) => {
         const filtered = s.history.filter((h) => h.track.id !== track.id);

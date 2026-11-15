@@ -11,14 +11,6 @@ export default function LastfmToggles() {
       return true;
     }
   });
-  const [nowPlaying, setNowPlaying] = useState(() => {
-    try {
-      return localStorage.getItem("dapple.lastfm.nowplaying") === "1";
-    } catch {
-      return false;
-    }
-  });
-
   const save = (key: string, value: boolean) => {
     try {
       localStorage.setItem(key, value ? "1" : "0");
@@ -36,15 +28,6 @@ export default function LastfmToggles() {
         onChange={(v) => {
           setScrobble(v);
           save("dapple.lastfm.scrobble", v);
-        }}
-      />
-      <ToggleRow
-        label="Show as now playing"
-        hint="Shows Dapple on your Last.fm profile. Off by default — Last.fm can't clear this once set."
-        on={nowPlaying}
-        onChange={(v) => {
-          setNowPlaying(v);
-          save("dapple.lastfm.nowplaying", v);
         }}
       />
     </div>
