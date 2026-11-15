@@ -136,40 +136,6 @@ const normTitle = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/**
- * Mood steering: map a seed's words onto a small set of macro-moods.
- * Words are matched exactly; unknown seeds yield undefined (honest "don't know").
- * Mood searches run against the catalog ("hindi sad songs", "english party songs").
- */
-const MOOD_TOKENS: Record<string, string[]> = {
-  romantic: ["love", "pyar", "ishq", "ishqe", "mohabbat", "prem", "dil"],
-  sad: ["sad", "broken", "tears", "tear", "pain", "hurt", "lonely", "alone", "dard", "toota"],
-  chill: ["rain", "rainy", "monsoon", "barish", "night", "midnight", "lofi", "chill", "calm", "relax", "cozy", "cloud", "acoustic", "unplugged", "sleep", "dream"],
-  party: ["party", "dance", "anthem", "remix", "bhangra", "beat", "bass", "club", "edm", "electronic", "trap", "bottle", "beer", "wild", "banger", "alcohol", "whiskey"],
-  rap: ["rap", "rapper", "bars", "cypher", "gully", "gang", "thug", "freestyle", "hustle", "diss", "squad"],
-};
-const MOOD_SEARCH: Record<string, string> = {
-  romantic: "love songs",
-  sad: "sad songs",
-  chill: "chill lofi songs",
-  party: "party songs",
-  rap: "rap songs",
-};
-
-/** Best-effort mood bucket for a seed song; undefined when unclear. */
-const detectMood = (title: string, artist: string): string | undefined => {
-  const text = `${title} ${artist}`.toLowerCase();
-  const tokens = text.split(/[^a-z]+/).filter(Boolean);
-  const score: Record<string, number> = {};
-  for (const t of tokens) {
-    for (const [bucket, words] of Object.entries(MOOD_TOKENS)) {
-      if (words.includes(t)) score[bucket] = (score[bucket] ?? 0) + 1;
-    }
-  }
-  const ranked = Object.entries(score).sort((a, b) => b[1] - a[1]);
-  return ranked.length && ranked[0][1] > 0 ? ranked[0][0] : undefined;
-};
-
 /** Same-language-family filter: hindi≈punjabi (Hindustani umbrella), everything else strict. */
 const LANG_GROUP: Record<string, string[]> = {
   hindi: ["hindi", "punjabi"],
@@ -181,33 +147,8 @@ const strictLang = (lang: string | undefined) => (t: Track) =>
   (LANG_GROUP[t.language]?.includes(lang) ?? false) ||
   (LANG_GROUP[lang]?.includes(t.language) ?? false);
 
-/** Language/mood-matched filler (mood lexicon) — only used when a mood signal exists. */
-const getFiller = async (
-  lang: string | undefined,
-  mood: string | undefined,
-  nt: string
-): Promise<Track[]> => {
-  const search = (q: string) =>
-    jiosaavn.search(q).then((r) => r.tracks ?? []).catch(() => [] as Track[]);
-  if (!mood) return []; // unclear seed → artist catalog + album only (no random sprays)
-  const isLatinLang = lang && (lang === "hindi" || lang === "punjabi" || lang === "telugu" || lang === "tamil");
-  const prefix = isLatinLang ? `${lang} ` : lang === "english" ? "english " : "";
-  const query = `${prefix}${MOOD_SEARCH[mood]}`.trim();
-  const tracks = dedupeTitles(await search(query));
-  return tracks.filter((t) => {
-    if (!strictLang(lang)(t)) return false;
-    const k = normTitle(t.title);
-    return !k || !nt || (k !== nt && !sameSong(k, nt));
-  });
-};
-
 const parseList = (s: string | undefined) =>
   (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-
-/** Best-effort mood for a seed, voting across its own song title + the titles of
- * its catalog/album tracks (e.g. "64 Bars" pins the rap scene). */
-const detectMoodMulti = (texts: string[]): string | undefined =>
-  detectMood(texts.filter(Boolean).join(" "), "");
 
 /** Resolve a name to a JioSaavn artist id using the one-call artist endpoint first;
  *  fall back to a full catalog search only when that misses. */
@@ -323,16 +264,9 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
     .sort((a, b) => b.count - a.count)
     .slice(0, 2);
 
-  /* ---- Mood vote across the seed + its own catalog/album titles ---- */
-  const mood =
-    detectMoodMulti([title, ...catalogTracks.slice(0, 16).map((t) => t.title), ...albumTracks.slice(0, 16).map((t) => t.title)]) ??
-    undefined;
-
-  /* ---- Round 2 (parallel): collaborator catalogs, mood filler, language trending,
-          resolve similar-artist names → JioSaavn artistIds → their catalogs ---- */
-  const [collabLists, moodTracks, rawFallback, similarResolved] = await Promise.all([
+  /* ---- Round 2 (parallel): collaborator catalogs, resolve similar-artist names → JioSaavn artistIds → their catalogs ---- */
+  const [collabLists, rawFallback, similarResolved] = await Promise.all([
     Promise.all(collaborators.map((c) => jiosaavn.artistTracks(c.id!, 2).catch(() => [] as Track[]))),
-    getFiller(lang, mood, nt),
     jiosaavn
       .search(
         lang === "hindi" || lang === "punjabi" ? "viral hindi songs"
@@ -371,8 +305,7 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
    *   seed artist featured / collaborator featured          60 / 55
    *   same album (exact album id)                           55
    *   same language (exact > Hindustani family)            40 / 25
-   *   same mood bucket (title lexicon, multi-title vote)    30
-   */
+   *      */
   const collabNameSet = new Set(collaborators.map((c) => c.name.trim().toLowerCase()));
   const primaryNames = (t: Track) =>
     (t.artists?.length ? t.artists.map((a) => a.name) : (t.artist ?? "").split(",").map((x) => x.trim()))
@@ -384,13 +317,13 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
     let score = 0;
     const prim = primaryNames(t);
     const all = allNames(t);
-    if (t.artistId && artistIdSet.has(t.artistId)) score += 100;
-    else if (prim.some((n) => seedNameSet.has(n))) score += 85;
+    if (t.artistId && artistIdSet.has(t.artistId)) score += 70;          // seed artist — first but not everything
+    else if (prim.some((n) => seedNameSet.has(n))) score += 60;
     else if (t.artistId && similarBonus.has(t.artistId)) score += similarBonus.get(t.artistId)!;
-    else if (prim.some((n) => collabNameSet.has(n))) score += 75;
-    else if (all.some((n) => seedNameSet.has(n))) score += 60;
-    else if (all.some((n) => collabNameSet.has(n))) score += 55;
-    if (album && t.collectionId === `jiosaavn:album:${album}`) score += 55;
+    else if (prim.some((n) => collabNameSet.has(n))) score += 60;
+    else if (all.some((n) => seedNameSet.has(n))) score += 35;
+    else if (all.some((n) => collabNameSet.has(n))) score += 35;
+    if (album && t.collectionId === `jiosaavn:album:${album}`) score += 65;
     if (t.language) {
       if (lang && t.language === lang) score += 40;
       else if (
@@ -399,45 +332,43 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
       )
         score += 25;
     } else if (!lang) score += 10;
-    if (mood && detectMood(t.title, t.artist ?? "") === mood) score += 30;
     return score;
   };
 
-  // Merge all pools, dedupe cross-pool duplicates (pools are listed best-first), then rank by score (stable sort).
-  const merged: Track[] = [];
-  const seenIds = new Set<string>();
-  const seenTitles = new Set<string>();
-  for (const t of [...catalogTracks, ...artistTracks, ...similarArtistTracks, ...collabTracks, ...albumTracks, ...moodTracks, ...fallbackTracks]) {
-    if (seenIds.has(t.id)) continue;
-    const k = normTitle(t.title);
-    if (k && seenTitles.has(k)) continue;
-    if (k) seenTitles.add(k);
-    seenIds.add(t.id);
-    merged.push(t);
-  }
-  merged.sort((a, b) => scoreOf(b) - scoreOf(a));
-  // Diversity pass: no single artist may own the response — cap each primary
-  // artist at 4 slots, then refill. Keeps the same-artist weight (they still
-  // lead) while leaving room for album/mood/language variety.
+  /* Step 1 — pool all candidates, dedupe by id/title
+     Step 2 — rank by scoreOf (stable sort)
+     Step 3 — cap per primary artist, refill leftovers */
+  const seen = new Set<string>();
+  const pool = [...catalogTracks, ...artistTracks, ...similarArtistTracks, ...collabTracks, ...albumTracks, ...fallbackTracks]
+    .filter((t) => {
+      if (seen.has(t.id)) return false;
+      seen.add(t.id);
+      const k = normTitle(t.title);
+      if (k && seen.has(`title:${k}`)) return false;
+      if (k) seen.add(`title:${k}`);
+      return true;
+    });
+
+  const ranked = pool.slice().sort((a, b) => scoreOf(b) - scoreOf(a));
+
   const DIVERSITY_CAP = 4;
+  const counts = new Map<string, number>();
   const diversified: Track[] = [];
-  const primaryKey = (t: Track) => (t.artist ?? "").split(",")[0].trim().toLowerCase();
-  const artistCount = new Map<string, number>();
-  for (const t of merged) {
+  for (const t of ranked) {
     if (diversified.length >= 24) break;
-    const key = primaryKey(t);
-    const c = artistCount.get(key) ?? 0;
+    const key = primaryNames(t)[0] ?? "";
+    const c = counts.get(key) ?? 0;
     if (c >= DIVERSITY_CAP) continue;
     diversified.push(t);
-    artistCount.set(key, c + 1);
+    counts.set(key, c + 1);
   }
   if (diversified.length < 24) {
     const kept = new Set(diversified.map((t) => t.id));
-    for (const t of merged) {
+    for (const t of ranked) {
       if (diversified.length >= 24) break;
       if (kept.has(t.id)) continue;
-      diversified.push(t);
       kept.add(t.id);
+      diversified.push(t);
     }
   }
   const result = { tracks: diversified };

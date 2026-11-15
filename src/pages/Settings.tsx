@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useClerk, useUser } from "@clerk/react";
-import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield, Music2 } from "lucide-react";
+import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield, Music2, ScrollText, ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
 import PluginsPanel from "../components/Plugins";
 import LastfmConnect from "../components/LastfmConnect";
 import LastfmToggles from "../components/LastfmToggles";
+import { CHANGELOG, APP_VERSION } from "../lib/changelog";
 
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -192,6 +194,27 @@ export default function SettingsPage() {
         ))}
       </section>
 
+      {/* ── Changelog ── */}
+      <Link
+        to="/changelog"
+        className="setting-card group flex items-center justify-between gap-4 p-4 transition-colors hover:border-white/15 hover:bg-white/[0.02]"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-white/70 transition-colors group-hover:bg-white/[0.08] group-hover:text-white">
+            <ScrollText size={17} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[12.5px] font-semibold">Changelog</p>
+            <p className="mt-0.5 truncate text-[11px] text-mute">
+              <span className="font-mono text-white/60">v{APP_VERSION}</span>
+              {CHANGELOG[0] ? <span className="mx-1.5 text-white/25">·</span> : null}
+              {CHANGELOG[0]?.title ?? ""}
+            </p>
+          </div>
+        </div>
+        <ChevronRight size={16} className="shrink-0 text-white/35 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-white/65" />
+      </Link>
+
       <section className="setting-card space-y-2 p-4">
         <h2 className="flex items-center gap-2 text-[12.5px] font-semibold">
           <HardDrive size={14} className="text-accent" /> Sources
@@ -208,8 +231,16 @@ export default function SettingsPage() {
         )}
       </section>
 
+      <section className="setting-card flex flex-wrap items-center justify-center gap-y-2 gap-x-4 p-4 text-[11px] text-mute">
+        <Link to="/privacy" className="underline underline-offset-2 hover:text-white">Privacy policy</Link>
+        <span aria-hidden className="text-white/20">·</span>
+        <Link to="/privacy#terms" className="underline underline-offset-2 hover:text-white">Terms &amp; conditions</Link>
+        <span aria-hidden className="text-white/20">·</span>
+        <Link to="/changelog" className="underline underline-offset-2 hover:text-white">Changelog</Link>
+      </section>
+
       <p className="px-1 pb-4 text-[10.5px] leading-relaxed text-mute">
-        Dapple plays from your configured sources. Third-party plugins are optional and subject to
+        Dapple v{APP_VERSION} · plays from your configured sources. Third-party plugins are optional and subject to
         their own terms; enable only providers you’re allowed to use.
       </p>
     </div>

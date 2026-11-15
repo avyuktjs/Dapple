@@ -12,6 +12,8 @@ const CollectionPage = lazy(() => import("./pages/Collection"));
 const PlaylistPage = lazy(() => import("./pages/Playlist"));
 const RoomPage = lazy(() => import("./pages/Room"));
 const SettingsPage = lazy(() => import("./pages/Settings"));
+const ChangelogPage = lazy(() => import("./pages/Changelog"));
+const PrivacyPage = lazy(() => import("./pages/Privacy"));
 
 function Toast() {
   const toast = usePlayer((s) => s.toast);
@@ -45,6 +47,8 @@ export default function App() {
           <Route path="/room" element={<RoomPage />} />
           <Route path="/room/:code" element={<RoomPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/changelog" element={<ChangelogPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="*" element={<HomePage />} />
         </Routes>
       </Suspense>
