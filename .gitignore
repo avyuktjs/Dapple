@@ -9,6 +9,10 @@ tests/*.png
 !.env.example
 *.pem
 *.key
+android/keystore/
+*.keystore
+*.jks
+android/local.properties
 
 # Local/build artifacts
 *.local

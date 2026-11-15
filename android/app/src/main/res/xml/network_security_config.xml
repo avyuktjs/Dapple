@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Dapple streams from its backend and from music CDNs. We never speak plaintext
+  HTTP. Block cleartext at the platform layer so a typo'd http:// link or a
+  downgrade cannot leak traffic.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
