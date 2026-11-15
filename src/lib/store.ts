@@ -336,6 +336,25 @@ export const usePlayer = create<State>((set, get) => {
       usePlayer.getState().next(true);
     }
 
+    // Extra safety: trigger autoplay when the final track in the queue reaches its end.
+    // Some deployed environments don't reliably dispatch `ended`, so we replicate it here
+    // at the ticker level — same guard, same path.
+    const st2 = usePlayer.getState();
+    const dur = a.duration && isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+    const remaining = dur - a.currentTime;
+    if (
+      dur > 0 &&
+      remaining <= 0.75 &&
+      st2.index >= st2.queue.length - 1 &&
+      st2.queue.length > 0 &&
+      st2.autoplay &&
+      !st2.loading &&
+      !advancingAutoplay &&
+      !loadingNewSrc
+    ) {
+      usePlayer.getState().next(true);
+    }
+
     // Warm the queue-end refill shortly before the last track finishes so the
     // next song starts without dead air. Runs once per track.
     const st = usePlayer.getState();
@@ -520,7 +539,7 @@ export const usePlayer = create<State>((set, get) => {
       }
     },
 
-    next: (auto = false) => {
+    next: (auto = true) => {
       cancelCrossfade();
       const { queue, index, shuffle, repeat } = get();
       if (!queue.length) return;
