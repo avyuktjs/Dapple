@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
 import PluginsPanel from "../components/Plugins";
 import LastfmConnect from "../components/LastfmConnect";
+import LastfmToggles from "../components/LastfmToggles";
 
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -147,6 +148,7 @@ export default function SettingsPage() {
           <Music2 size={14} className="text-accent" /> Last.fm scrobbling
         </h2>
         <LastfmConnect />
+        <LastfmToggles />
       </section>
 
       <div className="relative">

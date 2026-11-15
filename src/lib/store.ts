@@ -301,6 +301,24 @@ function relatedTracks(track: Track): Promise<Track[]> {
 let scrobbleSentFor: string | null = null;
 let songStartTs = 0; // epoch seconds when the current song started
 
+/** Whether the user wants now-playing / scrobble events sent to Last.fm (per-device). */
+const lfNowPlayingPref = () => {
+  try {
+    // Default OFF: Last.fm has no "clear now-playing" API, so the status sticks on
+    // the profile. Users can re-enable it in Settings.
+    return localStorage.getItem("dapple.lastfm.nowplaying") === "1";
+  } catch {
+    return false;
+  }
+};
+const lfScrobblePref = () => {
+  try {
+    return localStorage.getItem("dapple.lastfm.scrobble") !== "0";
+  } catch {
+    return true;
+  }
+};
+
 export const usePlayer = create<State>((set, get) => {
   const effectiveVolume = () => {
     const { volume, muted } = get();
@@ -334,13 +352,15 @@ export const usePlayer = create<State>((set, get) => {
       a.currentTime >= Math.min(a.duration * 0.5, 240)
     ) {
       scrobbleSentFor = st.current.id;
-      void api.lastfmScrobble({
-        artist: st.current.artist,
-        title: st.current.title,
-        album: st.current.album ?? undefined,
-        duration: Math.round(a.duration),
-        timestamp: songStartTs,
-      }).catch(() => {});
+      void (lfScrobblePref()
+        ? api.lastfmScrobble({
+            artist: st.current.artist,
+            title: st.current.title,
+            album: st.current.album ?? undefined,
+            duration: Math.round(a.duration),
+            timestamp: songStartTs,
+          })
+        : Promise.resolve()).catch(() => {});
     }
 
     if (
@@ -382,7 +402,11 @@ export const usePlayer = create<State>((set, get) => {
       set({ playing: true, loading: false });
       startTicker(tickerCb);
       // Last.fm: report the now-playing track (best effort).
-      void api.lastfmNowPlaying({ artist: track.artist, title: track.title, album: track.album ?? undefined, duration: track.duration }).catch(() => {});
+      if (lfNowPlayingPref()) {
+        // Last.fm: report the now-playing track (best effort; default OFF because
+        // Last.fm can't clear the now-playing status once set).
+        void api.lastfmNowPlaying({ artist: track.artist, title: track.title, album: track.album ?? undefined, duration: track.duration }).catch(() => {});
+      }
       // Recent plays live in the browser (localStorage) — this device decides its own list.
       set((s) => {
         const filtered = s.history.filter((h) => h.track.id !== track.id);
