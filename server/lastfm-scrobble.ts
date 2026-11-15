@@ -18,8 +18,8 @@ const API_KEY = process.env.LASTFM_API_KEY ?? "4ef59f4cef99669131ccf2515ba07451"
 const SHARED_SECRET = process.env.LASTFM_SHARED_SECRET ?? "56d6cb3c6b678075fd25771c8b6962b7";
 const BASE = "https://ws.audioscrobbler.com/2.0/";
 
-const SESSION_KEY_SETTING = "lastfm.sessionKey";
-const SESSION_USER_SETTING = "lastfm.username";
+const SESSION_KEY_SETTING = (u: string) => `lastfm.sessionKey.${u}`;
+const SESSION_USER_SETTING = (u: string) => `lastfm.username.${u}`;
 
 /** MD5 signature for Last.fm API calls. */
 function sign(params: Record<string, string>): string {
@@ -57,35 +57,43 @@ export async function getToken(): Promise<{ token: string; authUrl: string }> {
   return { token, authUrl };
 }
 
-/** Step 2: Exchange token for session key. */
-export async function getSession(token: string): Promise<{ sessionKey: string; username: string }> {
+/** Step 2: Exchange token for session key. The session is stored per Clerk user. */
+export async function getSession(userId: string, token: string): Promise<{ sessionKey: string; username: string }> {
   const data = await apiCall("auth.getSession", { token }, true);
   const session = data?.session;
   if (!session?.key) throw new Error("no_session");
   const sessionKey = session.key;
   const username = session.name ?? "";
-  settings.set(SESSION_KEY_SETTING, sessionKey);
-  settings.set(SESSION_USER_SETTING, username);
+  settings.set(SESSION_KEY_SETTING(userId), sessionKey);
+  settings.set(SESSION_USER_SETTING(userId), username);
   return { sessionKey, username };
 }
 
-/** Get stored session key and username. */
-export function getStoredSession(): { sessionKey: string | null; username: string | null } {
+/** Get stored session key and username for a Clerk user. */
+export function getStoredSession(userId: string | null | undefined): {
+  sessionKey: string | null;
+  username: string | null;
+} {
+  if (!userId) return { sessionKey: null, username: null };
   return {
-    sessionKey: settings.get(SESSION_KEY_SETTING),
-    username: settings.get(SESSION_USER_SETTING),
+    sessionKey: settings.get(SESSION_KEY_SETTING(userId)),
+    username: settings.get(SESSION_USER_SETTING(userId)),
   };
 }
 
-/** Clear stored session (logout). */
-export function clearSession(): void {
-  settings.del(SESSION_KEY_SETTING);
-  settings.del(SESSION_USER_SETTING);
+/** Clear stored session for a Clerk user (logout). */
+export function clearSession(userId: string | null | undefined): void {
+  if (!userId) return;
+  settings.del(SESSION_KEY_SETTING(userId));
+  settings.del(SESSION_USER_SETTING(userId));
 }
 
 /** Update now-playing. */
-export async function updateNowPlaying(track: { artist: string; title: string; album?: string; duration?: number }): Promise<boolean> {
-  const { sessionKey } = getStoredSession();
+export async function updateNowPlaying(
+  userId: string | null | undefined,
+  track: { artist: string; title: string; album?: string; duration?: number },
+): Promise<boolean> {
+  const { sessionKey } = getStoredSession(userId);
   if (!sessionKey) return false;
   try {
     await apiCall("track.updateNowPlaying", {
@@ -102,8 +110,11 @@ export async function updateNowPlaying(track: { artist: string; title: string; a
 }
 
 /** Scrobble a track. */
-export async function scrobble(track: { artist: string; title: string; album?: string; duration?: number; timestamp?: number }): Promise<boolean> {
-  const { sessionKey } = getStoredSession();
+export async function scrobble(
+  userId: string | null | undefined,
+  track: { artist: string; title: string; album?: string; duration?: number; timestamp?: number },
+): Promise<boolean> {
+  const { sessionKey } = getStoredSession(userId);
   if (!sessionKey) return false;
   try {
     const ts = track.timestamp ?? Math.floor(Date.now() / 1000);
@@ -122,6 +133,6 @@ export async function scrobble(track: { artist: string; title: string; album?: s
 }
 
 /** Check if scrobbling is configured. */
-export function isConfigured(): boolean {
-  return !!getStoredSession().sessionKey;
+export function isConfigured(userId: string | null | undefined): boolean {
+  return !!getStoredSession(userId).sessionKey;
 }

@@ -1,3 +1,4 @@
+import { authHeaders } from "./auth";
 import type {
   Collection,
   CollectionDetail,
@@ -31,9 +32,12 @@ function u(path: string) {
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   // Fastify rejects empty bodies sent with content-type: application/json
   // (FST_ERR_CTP_EMPTY_JSON_BODY), so only set the header when there's a body.
+  // Every request also carries the Clerk session token (if any) for the API
+  // to attribute actions to a signed-in user.
+  const auth = await authHeaders();
   const headers = init?.body != null
-    ? { "content-type": "application/json", ...(init?.headers ?? {}) }
-    : { ...(init?.headers ?? {}) };
+    ? { "content-type": "application/json", ...(init?.headers ?? {}), ...auth }
+    : { ...(init?.headers ?? {}), ...auth };
   const res = await fetch(u(url), {
     ...init,
     headers,

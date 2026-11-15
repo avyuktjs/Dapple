@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Show, SignInButton, useAuth } from "@clerk/react";
 import { ExternalLink, Loader2, Music2, Unlink, X } from "lucide-react";
 import { api } from "../lib/api";
 
@@ -6,6 +7,7 @@ const POLL_INTERVAL_MS = 2000;
 const POLL_TIMEOUT_MS = 5 * 60_000;
 
 export default function LastfmConnect() {
+  const { isSignedIn } = useAuth();
   const [session, setSession] = useState<{ configured: boolean; username: string | null } | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [authUrl, setAuthUrl] = useState<string | null>(null);
@@ -22,6 +24,11 @@ export default function LastfmConnect() {
       setSession({ configured: false, username: null });
     }
   };
+  // Re-check session whenever the user signs in/out.
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSignedIn]);
 
   useEffect(() => {
     refresh();
@@ -134,7 +141,21 @@ export default function LastfmConnect() {
 
   return (
     <div className="space-y-3">
-      {waiting ? (
+      {!isSignedIn && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
+          <div>
+            <p className="text-[12px] font-medium">Sign in to connect Last.fm</p>
+            <p className="text-[10.5px] text-mute">Keep your scrobbling personal to your account.</p>
+          </div>
+          <SignInButton mode="modal">
+            <button className="rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-ink transition hover:bg-white/90 active:scale-95">
+              Log in
+            </button>
+          </SignInButton>
+        </div>
+      )}
+
+      {isSignedIn && waiting ? (
         <>
           <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
             <Loader2 size={16} className="animate-spin text-accent" />
@@ -163,20 +184,22 @@ export default function LastfmConnect() {
           </div>
         </>
       ) : (
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[12px] font-medium">Last.fm scrobbling</p>
-            <p className="text-[10.5px] text-mute">Scrobble your plays to your Last.fm profile.</p>
+        isSignedIn && (
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[12px] font-medium">Last.fm scrobbling</p>
+              <p className="text-[10.5px] text-mute">Scrobble your plays to your Last.fm profile.</p>
+            </div>
+            <button
+              onClick={connect}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-[11.5px] font-semibold text-ink transition hover:bg-white/90 disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={11} className="animate-spin" /> : <Music2 size={11} />}
+              Connect Last.fm
+            </button>
           </div>
-          <button
-            onClick={connect}
-            disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-[11.5px] font-semibold text-ink transition hover:bg-white/90 disabled:opacity-50"
-          >
-            {busy ? <Loader2 size={11} className="animate-spin" /> : <Music2 size={11} />}
-            Connect Last.fm
-          </button>
-        </div>
+        )
       )}
       {error && <p className="text-[11px] text-red-300">{error}</p>}
     </div>

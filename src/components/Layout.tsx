@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Show, SignInButton, UserButton } from "@clerk/react";
+import { Show, SignInButton, UserButton, useAuth } from "@clerk/react";
 import {
   Home,
   Search,
@@ -11,6 +11,7 @@ import {
 import { usePlayer } from "../lib/store";
 import { MiniPlayer } from "./MiniPlayer";
 import { NowPlaying } from "./NowPlaying";
+import { setTokenGetter } from "../lib/auth";
 
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
@@ -39,6 +40,16 @@ function AuthCorner({ className = "" }: { className?: string }) {
   );
 }
 
+/** Installs the Clerk session-token getter for API calls (no-op when signed out). */
+function AuthTokenSync() {
+  const { getToken, isSignedIn } = useAuth();
+  useEffect(() => {
+    setTokenGetter(isSignedIn ? () => getToken() : null);
+    return () => setTokenGetter(null);
+  }, [getToken, isSignedIn]);
+  return null;
+}
+
 export function Layout({ children }: { children: React.ReactNode }) {
   const loadLibrary = usePlayer((s) => s.loadLibrary);
   const navigate = useNavigate();
@@ -51,6 +62,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-full">
+      {CLERK_ENABLED ? <AuthTokenSync /> : null}
       <aside className="side-rail fixed inset-y-0 left-0 z-30 hidden w-[78px] flex-col items-center py-4 md:flex">
         <button onClick={() => navigate("/")} className="group relative mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-2xl ring-1 ring-white/10 transition hover:ring-white/25" aria-label="Dapple home">
           <img src="/icon.png" alt="Dapple" className="h-full w-full object-cover transition duration-300 group-hover:scale-110" />
