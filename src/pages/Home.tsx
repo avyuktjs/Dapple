@@ -250,7 +250,7 @@ export default function HomePage() {
               <TrackCard
                 key={`${track.id}-${i}`}
                 track={track}
-                onPlay={(t) => play(t, recentTracks, i)}
+                onPlay={(t) => play(t)}
               />
             ))}
           </HScroller>
@@ -267,7 +267,7 @@ export default function HomePage() {
                 key={`${track.id}-${i}`}
                 track={track}
                 rank={i + 1}
-                onPlay={(t) => play(t, trendingTracks, i)}
+                onPlay={(t) => play(t)}
               />
             ))}
           </div>
@@ -303,7 +303,7 @@ export default function HomePage() {
               <SuggestRow
                 key={`${track.id}-${i}`}
                 track={track}
-                onPlay={(t) => play(t, suggested, i)}
+                onPlay={(t) => play(t)}
               />
             ))}
           </div>
