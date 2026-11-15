@@ -344,12 +344,14 @@ export const usePlayer = create<State>((set, get) => {
 
     // Scrobble once the track is at least 50% played (or 4 min in), using the
     // track's start time as the timestamp — the standard Last.fm rule.
+    // Streams may report NaN/Infinity for a.duration, so fall back to the
+    // catalog duration from metadata.
+    const effDur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (st.current?.duration ?? 0);
     if (
       st.current &&
       scrobbleSentFor !== st.current.id &&
-      Number.isFinite(a.duration) &&
-      a.duration >= 30 &&
-      a.currentTime >= Math.min(a.duration * 0.5, 240)
+      effDur >= 30 &&
+      a.currentTime >= Math.min(effDur * 0.5, 240)
     ) {
       scrobbleSentFor = st.current.id;
       void (lfScrobblePref()
@@ -357,7 +359,7 @@ export const usePlayer = create<State>((set, get) => {
             artist: st.current.artist,
             title: st.current.title,
             album: st.current.album ?? undefined,
-            duration: Math.round(a.duration),
+            duration: Math.round(effDur),
             timestamp: songStartTs,
           })
         : Promise.resolve()).catch(() => {});
