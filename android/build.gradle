@@ -24,6 +24,19 @@ allprojects {
     }
 }
 
+// Force every module (including Capacitor/plugin modules from node_modules,
+// which declare Java 21) to build with the locally installed Java 17.
+subprojects { p ->
+    p.afterEvaluate {
+        if (p.plugins.hasPlugin('com.android.library') || p.plugins.hasPlugin('com.android.application')) {
+            p.android.compileOptions {
+                sourceCompatibility JavaVersion.VERSION_17
+                targetCompatibility JavaVersion.VERSION_17
+            }
+        }
+    }
+}
+
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
