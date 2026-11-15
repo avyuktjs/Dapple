@@ -297,6 +297,10 @@ function relatedTracks(track: Track): Promise<Track[]> {
   return p;
 }
 
+// Module-level scrobble state for the currently playing track.
+let scrobbleSentFor: string | null = null;
+let songStartTs = 0; // epoch seconds when the current song started
+
 export const usePlayer = create<State>((set, get) => {
   const effectiveVolume = () => {
     const { volume, muted } = get();
@@ -319,6 +323,26 @@ export const usePlayer = create<State>((set, get) => {
     // Warm the queue-end refill shortly before the last track finishes so the
     // next song starts without dead air. Runs once per track.
     const st = usePlayer.getState();
+
+    // Scrobble once the track is at least 50% played (or 4 min in), using the
+    // track's start time as the timestamp — the standard Last.fm rule.
+    if (
+      st.current &&
+      scrobbleSentFor !== st.current.id &&
+      Number.isFinite(a.duration) &&
+      a.duration >= 30 &&
+      a.currentTime >= Math.min(a.duration * 0.5, 240)
+    ) {
+      scrobbleSentFor = st.current.id;
+      void api.lastfmScrobble({
+        artist: st.current.artist,
+        title: st.current.title,
+        album: st.current.album ?? undefined,
+        duration: Math.round(a.duration),
+        timestamp: songStartTs,
+      }).catch(() => {});
+    }
+
     if (
       st.current &&
       st.index >= st.queue.length - 1 &&
@@ -336,6 +360,8 @@ export const usePlayer = create<State>((set, get) => {
     const a = audio();
     const seq = ++loadSeq;
     prefetchedFor = null;
+    scrobbleSentFor = null;
+    songStartTs = Math.floor(Date.now() / 1000);
     set({ loading: true, error: null, position: 0, duration: track.duration || 0, lyrics: null, lyricsLoading: true });
     // Guard against 'ended' firing on the old src as we swap it out
     loadingNewSrc = true;
@@ -355,6 +381,8 @@ export const usePlayer = create<State>((set, get) => {
       a.volume = effectiveVolume();
       set({ playing: true, loading: false });
       startTicker(tickerCb);
+      // Last.fm: report the now-playing track (best effort).
+      void api.lastfmNowPlaying({ artist: track.artist, title: track.title, album: track.album ?? undefined, duration: track.duration }).catch(() => {});
       // Recent plays live in the browser (localStorage) — this device decides its own list.
       set((s) => {
         const filtered = s.history.filter((h) => h.track.id !== track.id);

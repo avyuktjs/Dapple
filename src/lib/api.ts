@@ -108,7 +108,7 @@ export const api = {
   lastfmAuthSession: (token: string) =>
     json<{ sessionKey: string; username: string }>(`/api/lastfm/auth/session?token=${encodeURIComponent(token)}`),
   lastfmSession: () => json<{ configured: boolean; username: string | null }>("/api/lastfm/session"),
-  lastfmScrobble: (track: { artist: string; title: string; album?: string; duration?: number }) =>
+  lastfmScrobble: (track: { artist: string; title: string; album?: string; duration?: number; timestamp?: number }) =>
     json<{ ok: boolean }>("/api/lastfm/scrobble", { method: "POST", body: JSON.stringify({ track }) }),
   lastfmNowPlaying: (track: { artist: string; title: string; album?: string; duration?: number }) =>
     json<{ ok: boolean }>("/api/lastfm/nowplaying", { method: "POST", body: JSON.stringify({ track }) }),

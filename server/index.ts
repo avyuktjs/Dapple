@@ -490,7 +490,7 @@ app.get("/api/lastfm/session", async () => {
   return { configured: isConfigured(), username: session.username };
 });
 
-app.post<{ Body: { track?: { artist: string; title: string; album?: string; duration?: number } } }>(
+app.post<{ Body: { track?: { artist: string; title: string; album?: string; duration?: number; timestamp?: number } } }>(
   "/api/lastfm/scrobble",
   async (req, reply) => {
     const track = req.body?.track;
