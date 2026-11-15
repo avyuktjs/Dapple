@@ -1,13 +1,18 @@
-import { useEffect, useState } from "react";
-import { ExternalLink, Loader2, Music2, Unlink } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ExternalLink, Loader2, Music2, Unlink, X } from "lucide-react";
 import { api } from "../lib/api";
+
+const POLL_INTERVAL_MS = 2000;
+const POLL_TIMEOUT_MS = 5 * 60_000;
 
 export default function LastfmConnect() {
   const [session, setSession] = useState<{ configured: boolean; username: string | null } | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [authUrl, setAuthUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = async () => {
     try {
@@ -20,7 +25,42 @@ export default function LastfmConnect() {
 
   useEffect(() => {
     refresh();
+    return () => {
+      if (pollTimer.current) clearInterval(pollTimer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const stopPolling = () => {
+    if (pollTimer.current) {
+      clearInterval(pollTimer.current);
+      pollTimer.current = null;
+    }
+    setWaiting(false);
+  };
+
+  const startPolling = (t: string) => {
+    if (pollTimer.current) clearInterval(pollTimer.current);
+    setWaiting(true);
+    setError(null);
+    const deadline = Date.now() + POLL_TIMEOUT_MS;
+    pollTimer.current = setInterval(async () => {
+      if (Date.now() > deadline) {
+        stopPolling();
+        setError("Timed out waiting for approval. Click Connect Last.fm again to retry.");
+        return;
+      }
+      try {
+        const res = await api.lastfmAuthSession(t);
+        stopPolling();
+        setToken(null);
+        setAuthUrl(null);
+        setSession({ configured: true, username: res.username });
+      } catch {
+        // 400 until the user approves on Last.fm — keep waiting.
+      }
+    }, POLL_INTERVAL_MS);
+  };
 
   const connect = async () => {
     setBusy(true);
@@ -30,6 +70,7 @@ export default function LastfmConnect() {
       setToken(res.token);
       setAuthUrl(res.authUrl);
       window.open(res.authUrl, "_blank", "noopener,noreferrer");
+      startPolling(res.token);
     } catch {
       setError("Could not get auth token. Try again.");
     } finally {
@@ -37,29 +78,20 @@ export default function LastfmConnect() {
     }
   };
 
-  const verify = async () => {
-    if (!token) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api.lastfmAuthSession(token);
-      setSession({ configured: true, username: res.username });
-      setToken(null);
-      setAuthUrl(null);
-    } catch {
-      setError("Authorization failed. Make sure you approved on Last.fm, then try again.");
-    } finally {
-      setBusy(false);
-    }
+  const cancelWaiting = () => {
+    stopPolling();
+    setToken(null);
+    setAuthUrl(null);
   };
 
   const disconnect = async () => {
     setBusy(true);
+    setError(null);
     try {
       await api.lastfmLogout();
       setSession({ configured: false, username: null });
     } catch {
-      setError("Could not disconnect.");
+      setError("Could not disconnect. Try again.");
     } finally {
       setBusy(false);
     }
@@ -75,36 +107,44 @@ export default function LastfmConnect() {
 
   if (session.configured) {
     return (
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="grid h-7 w-7 place-items-center rounded-full bg-[#d51007]/15 text-[#d51007]">
-            <Music2 size={13} />
-          </span>
-          <div>
-            <p className="text-[12px] font-medium text-white">Connected to Last.fm</p>
-            <p className="text-[10.5px] text-mute">{session.username}</p>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-[#d51007]/15 text-[#d51007]">
+              <Music2 size={13} />
+            </span>
+            <div>
+              <p className="text-[12px] font-medium text-white">Connected to Last.fm</p>
+              <p className="text-[10.5px] text-mute">{session.username}</p>
+            </div>
           </div>
+          <button
+            onClick={disconnect}
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-white/60 hover:text-white disabled:opacity-50"
+          >
+            {busy ? <Loader2 size={11} className="animate-spin" /> : <Unlink size={11} />}
+            Disconnect
+          </button>
         </div>
-        <button
-          onClick={disconnect}
-          disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-white/60 hover:text-white disabled:opacity-50"
-        >
-          {busy ? <Loader2 size={11} className="animate-spin" /> : <Unlink size={11} />}
-          Disconnect
-        </button>
+        {error && <p className="text-[11px] text-red-300">{error}</p>}
       </div>
     );
   }
 
   return (
     <div className="space-y-3">
-      {token ? (
+      {waiting ? (
         <>
-          <p className="text-[11.5px] leading-relaxed text-mute">
-            A new tab opened for Last.fm authorization. After you approve, click{" "}
-            <span className="font-medium text-white">"I approved"</span> below.
-          </p>
+          <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
+            <Loader2 size={16} className="animate-spin text-accent" />
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium text-white">Waiting for Last.fm…</p>
+              <p className="text-[10.5px] leading-relaxed text-mute">
+                Approve Dapple on the Last.fm tab — this page connects automatically.
+              </p>
+            </div>
+          </div>
           <div className="flex flex-wrap gap-2">
             <a
               href={authUrl ?? "#"}
@@ -115,12 +155,10 @@ export default function LastfmConnect() {
               <ExternalLink size={11} /> Re-open auth page
             </a>
             <button
-              onClick={verify}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-[11.5px] font-semibold text-ink transition hover:bg-white/90 disabled:opacity-50"
+              onClick={cancelWaiting}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-white/60 hover:text-white"
             >
-              {busy ? <Loader2 size={11} className="animate-spin" /> : <Music2 size={11} />}
-              I approved — connect
+              <X size={11} /> Cancel
             </button>
           </div>
         </>

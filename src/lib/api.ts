@@ -29,9 +29,14 @@ function u(path: string) {
 }
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
+  // Fastify rejects empty bodies sent with content-type: application/json
+  // (FST_ERR_CTP_EMPTY_JSON_BODY), so only set the header when there's a body.
+  const headers = init?.body != null
+    ? { "content-type": "application/json", ...(init?.headers ?? {}) }
+    : { ...(init?.headers ?? {}) };
   const res = await fetch(u(url), {
     ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers,
   });
   if (!res.ok) throw new Error(`${url} -> ${res.status}`);
   return (await res.json()) as T;
