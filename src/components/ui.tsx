@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Play, MoreHorizontal, Heart, ListPlus, ListMusic, Plus, Check, Download, ChevronRight, ChevronLeft, Disc3, Mic2, Share2 } from "lucide-react";
 import { Show, SignInButton, useAuth, useClerk } from "@clerk/react";
 import type { Collection, Track } from "../../shared/types";
-import { api, streamUrl } from "../lib/api";
+import { api, artUrl, streamUrl } from "../lib/api";
 import { fmtTime } from "../lib/format";
 import { usePlayer } from "../lib/store";
 
@@ -106,7 +106,7 @@ export function Artwork({
   const sized = artworkVariant(src, size);
   const resolvedSrc = remote
     ? directFailed
-      ? `/api/art?url=${encodeURIComponent(sized!)}`
+      ? artUrl(sized!)
       : sized
     : src;
   useEffect(() => {
@@ -356,6 +356,19 @@ export function HScroller({
   );
 }
 
+export function ExplicitBadge({ className = "" }: { className?: string }) {
+  return (
+    <span
+      role="img"
+      aria-label="Explicit"
+      title="Explicit"
+      className={`inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center rounded-[2px] bg-white/65 text-[10px] font-extrabold leading-none text-[#171719] align-[1px] ${className}`}
+    >
+      E
+    </span>
+  );
+}
+
 export function TrackOptionsMenuButton({
   track,
   queue,
@@ -390,11 +403,11 @@ export function TrackOptionsMenuButton({
   };
 
   return (
-    <div className={`relative ${className}`} onClick={(e) => e.stopPropagation()}>
+    <div className={`relative ${className}`} onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-        className={`${compact ? "flex h-8 w-8 items-center justify-center" : "grid h-9 w-9 place-items-center"} rounded-full text-mute opacity-0 transition hover:bg-white/5 hover:text-white group-hover:opacity-100 focus:opacity-100`}
+        className={`${compact ? "flex h-8 w-8 items-center justify-center" : "grid h-9 w-9 place-items-center"} rounded-full text-mute opacity-70 transition hover:bg-white/5 hover:text-white hover:opacity-100 focus:opacity-100`}
         aria-label="More options"
         aria-expanded={open}
       >
@@ -571,9 +584,12 @@ export function TrackRow(props: any) {
           </span>
         )}
       </div>
-      <div className="min-w-0 flex-1">
-        <p className={`truncate text-[13px] font-medium ${active ? "text-accent" : "text-white/90"}`}>{t.title}</p>
-        <p className="truncate text-[11px] text-mute">{t.artist}{t.album ? ` · ${t.album}` : ""}</p>
+      <div className="min-w-0 flex-1 select-none">
+        <p className={`truncate text-[13px] font-medium ${active ? "text-accent" : "text-white/90"}`}>
+          {t.explicit && <ExplicitBadge className="mr-1.5" />}
+          <span>{t.title}</span>
+        </p>
+        <p className="truncate text-[11px] text-white/80">{t.artist}{t.album ? ` · ${t.album}` : ""}</p>
       </div>
       {t.source !== "jiosaavn" && t.source !== "local" && (
         <span className="shrink-0 rounded border border-white/10 bg-white/[0.05] px-1 py-px text-[9px] font-medium uppercase tracking-wide text-white/45">

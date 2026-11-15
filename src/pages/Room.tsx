@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Radio, Users, Copy, LogOut, Play, Music2, Crown, Check } from "lucide-react";
 import type { RoomState, Track } from "../../shared/types";
 import { usePlayer } from "../lib/store";
+import { wsUrl } from "../lib/api";
 import { Artwork, Empty } from "../components/ui";
 
 const EMOJI = ["🔥", "❤️", "😂", "🎉", "👏", "🤯"];
@@ -77,8 +78,7 @@ function RoomSession({ code }: { code: string }) {
   const queue = usePlayer((s) => s.queue);
 
   useEffect(() => {
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(`${proto}//${location.host}/ws/room/${code}`);
+    const socket = new WebSocket(wsUrl(`/ws/room/${code}`));
     ws.current = socket;
 
     socket.onopen = () => setConnected(true);

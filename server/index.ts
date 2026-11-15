@@ -616,24 +616,59 @@ app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
   const cached = searchCache.get(cacheKey);
   if (cached) return cached;
   try {
-    const basePromise = jiosaavn.search(q).catch(() => ({ tracks: [] as Track[], collections: [] }));
-    // Keep normal searches snappy: allow lyrics matching, but never let it stall results.
-    const lyricsPromise = withTimeout(lyricsSearchTracks(q), 900, [] as Track[]);
-    const [base, lyricMatches] = await Promise.all([basePromise, lyricsPromise]);
-    let result = base;
-    if (lyricMatches.length) {
-      const seenIds = new Set(base.tracks.map((t) => t.id));
-      const seenTitles = base.tracks.map((t) => normTitle(t.title)).filter(Boolean);
-      const merged = [...base.tracks];
-      for (const t of lyricMatches) {
-        const nt = normTitle(t.title);
-        if (seenIds.has(t.id)) continue;
-        if (nt && seenTitles.some((s) => sameSong(s, nt))) continue;
-        seenIds.add(t.id);
-        if (nt) seenTitles.push(nt);
-        merged.push(t);
+    // Try the full query first; if zero tracks come back, drop one word at a
+    // time from the end (Indian catalog rarely indexes multi-word queries exactly).
+    const runSearch = async (candidate: string) => {
+      const basePromise = jiosaavn.search(candidate).catch(() => ({ tracks: [] as Track[], collections: [] }));
+      const lyricsPromise = withTimeout(lyricsSearchTracks(candidate), 900, [] as Track[]);
+      const [base, lyricMatches] = await Promise.all([basePromise, lyricsPromise]);
+      let result = base;
+      if (lyricMatches.length) {
+        const seenIds = new Set(base.tracks.map((t) => t.id));
+        const seenTitles = base.tracks.map((t) => normTitle(t.title)).filter(Boolean);
+        const merged = [...base.tracks];
+        for (const t of lyricMatches) {
+          const nt = normTitle(t.title);
+          if (seenIds.has(t.id)) continue;
+          if (nt && seenTitles.some((s) => sameSong(s, nt))) continue;
+          seenIds.add(t.id);
+          if (nt) seenTitles.push(nt);
+          merged.push(t);
+        }
+        result = { ...base, tracks: merged };
       }
-      result = { ...base, tracks: merged };
+      return result;
+    };
+
+    let result = await runSearch(q);
+    if (result.tracks.length === 0) {
+      // Drop one word at a time from any position; Indian catalogs index loosely
+      // (“redbull 64 bars vichaar” hits nothing, but “64 bars vichaar” does).
+      const words = q.split(/\s+/).filter(Boolean);
+      const seenIds = new Set<string>();
+      const mergedTracks: Track[] = [];
+      let collections: typeof result.collections = [];
+      for (let drop = 0; drop < words.length; drop++) {
+        const candidate = [...words.slice(0, drop), ...words.slice(drop + 1)].join(" ").trim();
+        if (!candidate || candidate === q) continue;
+        const fb = await jiosaavn.search(candidate).catch(() => ({ tracks: [] as Track[], collections: [] }));
+        for (const t of fb.tracks) {
+          if (seenIds.has(t.id)) continue;
+          seenIds.add(t.id);
+          mergedTracks.push(t);
+        }
+        // Prefer the result with the most tracks / real playlist data
+        if (fb.collections?.length && fb.collections.length > collections.length) collections = fb.collections;
+      }
+      if (mergedTracks.length) {
+        mergedTracks.sort((a, b) => {
+          // Rank exact-substring matches; tracks whose title contains the FULL phrase win first
+          const haystack = (t: Track) => `${t.title} ${t.artist}`.toLowerCase();
+          const score = (t: Track) => (haystack(t).includes(q.toLowerCase()) ? 1 : 0);
+          return score(b) - score(a);
+        });
+        result = { tracks: mergedTracks, collections };
+      }
     }
     searchCache.set(cacheKey, result);
     return result;

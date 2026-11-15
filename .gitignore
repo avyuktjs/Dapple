@@ -14,3 +14,13 @@ tests/*.png
 *.local
 *.log
 npm-debug.log*
+
+# Android/Capacitor build artifacts
+android/build/
+android/.gradle/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/
+*.apk
+www/
+commandlinetools-linux-*_latest.zip

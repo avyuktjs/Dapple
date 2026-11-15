@@ -14,7 +14,7 @@ import {
 import type { Collection, Track } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
-import { artworkVariant, Artwork, DragScroller, HScroller, Skeleton } from "../components/ui";
+import { artworkVariant, Artwork, DragScroller, HScroller, Skeleton, TrackOptionsMenuButton } from "../components/ui";
 
 interface HomeData {
   sections: { id: string; title: string; tracks: Track[] }[];
@@ -46,6 +46,9 @@ function collectionUrl(id: string) {
 export default function HomePage() {
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState(false);
+  const [lang, setLang] = useState<string | null>(null);
+  const [langTracks, setLangTracks] = useState<Track[] | null>(null);
+  const [langLoading, setLangLoading] = useState(false);
   const history = usePlayer((s) => s.history);
   const navigate = useNavigate();
   const play = usePlayer((s) => s.play);
@@ -53,18 +56,54 @@ export default function HomePage() {
 
   useEffect(() => { api.home().then(setData).catch(() => setError(true)); }, []);
 
+  /* Load the selected language's feed — chips switch the page, not the route */
+  useEffect(() => {
+    if (!lang) {
+      setLangTracks(null);
+      setLangLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLangLoading(true);
+    api
+      .charts(lang.toLowerCase(), 30)
+      .then((r) => {
+        if (!cancelled) setLangTracks(r.tracks ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setLangTracks([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLangLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lang]);
+
   const tracks = useMemo(() => data?.sections.flatMap((s) => s.tracks) ?? [], [data]);
   const dayIndex = Math.floor(Date.now() / 86_400_000);
-  const hero = data?.sections.length ? data.sections[dayIndex % data.sections.length] : undefined;
+  const activeTracks = lang && langTracks ? langTracks : tracks;
+  /* When a language chip is picked, the ENTIRE page switches to that language —
+     hero, trending, suggested tracks and featured playlists included. */
+  const langPlaylists = lang ? (data?.languagePlaylists?.[lang] ?? []) : undefined;
+  const hero = lang
+    ? langTracks && langTracks.length
+      ? { id: `lang-${lang}`, title: `${lang} Charts`, tracks: langTracks }
+      : undefined
+    : data?.sections.length
+      ? data.sections[dayIndex % data.sections.length]
+      : undefined;
   const heroTrack = hero?.tracks[0];
 
   const recentTracks = useMemo(
     () => Array.from(new Map(history.map((h) => [h.track.id, h.track])).values()).slice(0, 12),
     [history],
   );
-  const suggested = tracks.slice(8, 20).length >= 4 ? tracks.slice(8, 20) : tracks.slice(0, 12);
-  const weeklyPlaylists = rotate(data?.playlists ?? [], Math.floor(dayIndex / 7));
-  const trendingTracks = tracks.slice(0, 10);
+  const suggested =
+    activeTracks.slice(8, 20).length >= 4 ? activeTracks.slice(8, 20) : activeTracks.slice(0, 12);
+  const weeklyPlaylists = rotate(langPlaylists ?? data?.playlists ?? [], Math.floor(dayIndex / 7));
+  const trendingTracks = activeTracks.slice(0, 10);
 
   const isIndian =
     (navigator.language || "").toLowerCase().startsWith("hi") ||
@@ -80,6 +119,19 @@ export default function HomePage() {
       </div>
     );
   if (!data) return <HomeSkeleton />;
+
+  /* Language selected but its feed hasn't loaded yet */
+  if (lang && langTracks === null)
+    return (
+      <div className="pb-10 space-y-12">
+        <div className="grid place-items-center rounded-2xl border border-line py-28 text-center">
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/15 border-t-white/80" />
+            <p className="text-[13px] text-white/50">Loading {lang} charts…</p>
+          </div>
+        </div>
+      </div>
+    );
 
   return (
     <div className="pb-10 space-y-12">
@@ -122,7 +174,7 @@ export default function HomePage() {
             >
               {hero?.title ?? "Your daily mix"}
             </h1>
-            <p className="mt-3 max-w-md text-[13px] leading-relaxed text-white/50">
+            <p className="mt-3 max-w-md text-[13px] leading-relaxed text-white/80">
               Fresh picks, favourite voices, and music for every mood — curated just for you.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -165,15 +217,23 @@ export default function HomePage() {
 
         {/* Language mood chips */}
         <DragScroller className="relative z-10 flex cursor-grab select-none gap-2 overflow-x-auto px-7 pb-7 no-scrollbar active:cursor-grabbing md:px-10 md:pb-10">
-          {orderedLangs.map((lang) => (
-            <button
-              key={lang}
-              onClick={() => navigate(`/search?q=${encodeURIComponent(lang)}`)}
-              className="shrink-0 rounded-full border border-white/15 bg-white/6 px-4 py-1.5 text-[12px] font-semibold text-white/70 backdrop-blur-sm transition hover:bg-white/14 hover:text-white"
-            >
-              {lang}
-            </button>
-          ))}
+          {([null, ...orderedLangs] as (string | null)[]).map((l) => {
+            const active = lang === l;
+            return (
+              <button
+                key={l ?? "all"}
+                onClick={() => setLang((cur) => (cur === l ? null : l))}
+                aria-pressed={active}
+                className={`shrink-0 rounded-full border px-4 py-1.5 text-[12px] font-semibold backdrop-blur-sm transition ${
+                  active
+                    ? "border-white bg-white text-black"
+                    : "border-white/15 bg-white/6 text-white/70 hover:border-white/30 hover:bg-white/12 hover:text-white"
+                }`}
+              >
+                {l ?? "All"}
+              </button>
+            );
+          })}
         </DragScroller>
       </section>
 
@@ -219,7 +279,7 @@ export default function HomePage() {
         <section>
           <SectionLabel
             icon={<TrendingUp size={15} />}
-            title="Featured this week"
+            title={lang ? `${lang} picks` : "Featured this week"}
             action={() => navigate("/search")}
           />
           <HScroller className="no-scrollbar -mx-4 mt-4 flex gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
@@ -251,15 +311,15 @@ export default function HomePage() {
       )}
 
       {/* ── Language playlist sections ── */}
-      {orderedLangs.map((lang) => {
-        const playlists = data.languagePlaylists?.[lang] ?? weeklyPlaylists;
+      {(lang ? [lang] : orderedLangs).map((language) => {
+        const playlists = data.languagePlaylists?.[language] ?? (lang ? [] : weeklyPlaylists);
         if (!playlists.length) return null;
         return (
-          <section key={lang}>
+          <section key={language}>
             <SectionLabel
               icon={<Music2 size={15} />}
-              title={`${lang} playlists`}
-              action={() => navigate(`/search?q=${encodeURIComponent(lang)}`)}
+              title={`${language} playlists`}
+              action={() => navigate(`/search?q=${encodeURIComponent(language)}`)}
             />
             <HScroller className="no-scrollbar -mx-4 mt-4 flex gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
               {rotate(playlists, dayIndex).slice(0, 14).map((pl) => (
@@ -314,9 +374,12 @@ function TrackCard({
   onPlay: (t: Track) => void;
 }) {
   return (
-    <button
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onPlay(track)}
-      className="group w-[140px] shrink-0 text-left sm:w-[156px]"
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPlay(track); } }}
+      className="group w-[140px] shrink-0 cursor-pointer text-left sm:w-[156px]"
     >
       <div className="relative overflow-hidden rounded-xl" style={{ aspectRatio: "1" }}>
         <Artwork src={track.artwork} alt={track.title} className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.03]" rounded="rounded-none" />
@@ -326,10 +389,23 @@ function TrackCard({
             <Play size={18} fill="currentColor" className="ml-0.5" />
           </div>
         </div>
+        {/* Three-dots menu — always visible */}
+        <div
+          className="absolute right-1.5 top-1.5 z-10"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <TrackOptionsMenuButton
+            track={track}
+            queue={[track]}
+            index={0}
+            compact
+            className="rounded-full bg-black/45 backdrop-blur-md hover:bg-black/60"
+          />
+        </div>
       </div>
       <p className="mt-2 truncate text-[12px] font-medium text-white/50">{track.artist}</p>
       <p className="truncate text-[14px] font-semibold leading-tight text-white">{track.title}</p>
-    </button>
+    </div>
   );
 }
 
@@ -361,11 +437,12 @@ function TrendRow({
       </button>
       <button
         onClick={() => enqueue(track)}
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/30 opacity-0 transition hover:bg-white/8 hover:text-white group-hover:opacity-100"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/30 opacity-70 transition hover:bg-white/8 hover:text-white hover:opacity-100"
         aria-label="Add to queue"
       >
         <ListPlus size={15} />
       </button>
+      <TrackOptionsMenuButton track={track} queue={[track]} index={0} compact className="shrink-0" />
     </div>
   );
 }
@@ -390,11 +467,12 @@ function SuggestRow({
       </button>
       <button
         onClick={() => enqueue(track)}
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/30 opacity-0 transition hover:bg-white/8 hover:text-white group-hover:opacity-100"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/30 opacity-70 transition hover:bg-white/8 hover:text-white hover:opacity-100"
         aria-label="Add to queue"
       >
         <ListPlus size={15} />
       </button>
+      <TrackOptionsMenuButton track={track} queue={[track]} index={0} compact className="shrink-0" />
     </div>
   );
 }
@@ -407,28 +485,21 @@ function PlaylistCard({
   playlist: Collection;
   onOpen: () => void;
 }) {
-  const isEditorial = /c\.saavncdn\.com\/editorial\//.test(playlist.artwork ?? "");
   return (
     <button
       onClick={onOpen}
       className="group w-[150px] shrink-0 text-left sm:w-[164px]"
     >
       <div className="relative overflow-hidden rounded-xl" style={{ aspectRatio: "1" }}>
-        {isEditorial ? (
-          <div
-            className="absolute inset-0 bg-gradient-to-bottom from-[#0a0c12] via-[#111318] to-[#080a12]"
-          />
-        ) : (
-          <Artwork
-            src={playlist.artwork}
-            alt={playlist.title}
-            className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.03]"
-            rounded="rounded-none"
-          />
-        )}
+        <Artwork
+          src={playlist.artwork}
+          alt={playlist.title}
+          className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.03]"
+          rounded="rounded-none"
+        />
         <div className="pointer-events-none absolute inset-0 bg-black/0 transition duration-300 group-hover:bg-black/25" />
       </div>
-      <p className="mt-2 truncate text-[11px] font-semibold uppercase tracking-widest text-white/35">
+      <p className="mt-2 truncate text-[11px] font-semibold uppercase tracking-widest text-white/70">
         {playlist.subtitle ?? "Playlist"}
       </p>
       <p className="truncate text-[14px] font-semibold leading-tight text-white">{playlist.title}</p>

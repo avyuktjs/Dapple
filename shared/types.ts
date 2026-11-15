@@ -73,6 +73,8 @@ export interface Track {
   playable: boolean;
   /** Normalised lowercase language, when known (e.g. "hindi", "english"). */
   language?: string;
+  /** Track carries an explicit/mature flag upstream. */
+  explicit?: boolean;
   /**
    * Direct upstream media URL, when the catalog response already carried it.
    * Playing this skips our `/api/stream` redirect hop entirely.

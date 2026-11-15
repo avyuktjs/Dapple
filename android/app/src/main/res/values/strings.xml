@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Dapple</string>
+    <string name="title_activity_main">Dapple</string>
+    <string name="package_name">com.dapple.music</string>
+    <string name="custom_url_scheme">com.dapple.music</string>
+</resources>

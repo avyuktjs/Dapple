@@ -165,6 +165,7 @@ export function toTrack(s: JioSong): Track {
     duration: rawDuration(s),
     playable: Boolean(rawEncrypted(s)),
     language: typeof s.language === "string" && s.language ? s.language.toLowerCase() : undefined,
+    explicit: String((s as any).explicit_content ?? "") === "1",
     streamUrl: directMediaUrl(s),
   };
 }
@@ -419,29 +420,47 @@ export const jiosaavn = {
   },
 
   chartTracks: async (language: string, limit = 18): Promise<Track[]> => {
-    const mods: any = await fetchJson(
-      apiUrl("content.getBrowseModules", { language: language.toLowerCase() })
+    const lang = language.toLowerCase().trim();
+    // `content.getBrowseModules` ignores the language param and returns the same
+    // Hindi payload for every language, so charts are built from language-specific
+    // playlist searches instead (filtered to the requested language).
+    const queries = [`${lang} 2026`, `${lang} trending`, `${lang} hits`];
+    const results = await Promise.allSettled(
+      queries.map((q) =>
+        fetchJson(
+          apiUrl("search.getPlaylistResults", { q, p: 1, n: 5, ctx: "web6dot0", api_version: 4 })
+        )
+      )
     );
     const ids: string[] = [];
-    for (const t of mods?.new_trending ?? []) {
-      const id = t?.details?.listid;
-      if (id) ids.push(String(id));
-    }
-    for (const c of mods?.charts ?? []) {
-      if (c?.type === "playlist" && c?.id != null) ids.push(String(c.id));
-    }
-    for (const p of mods?.top_playlists ?? []) {
-      if (p?.listid) ids.push(String(p.listid));
+    const seenIds = new Set<string>();
+    for (const res of results) {
+      if (res.status !== "fulfilled") continue;
+      for (const p of res.value?.results ?? []) {
+        const id = p?.id != null ? String(p.id) : "";
+        if (!id || seenIds.has(id)) continue;
+        const plang = String(p?.more_info?.language ?? "").toLowerCase();
+        if (plang && plang !== lang) continue;
+        seenIds.add(id);
+        ids.push(id);
+        if (ids.length >= 4) break;
+      }
+      if (ids.length >= 4) break;
     }
     const out: Track[] = [];
     const seen = new Set<string>();
-    for (const id of ids.slice(0, 3)) {
+    const artistCount = new Map<string, number>();
+    for (const id of ids) {
       try {
         const pl = await jiosaavn.collection(`playlist:${id}`);
         for (const t of pl.tracks ?? []) {
           const k = `${normKey(t.title)}|${t.duration}`;
           if (seen.has(k)) continue;
+          const artistKey = String(t.artistId ?? t.artist?.split(",")[0] ?? "").toLowerCase().trim();
+          const count = artistCount.get(artistKey) ?? 0;
+          if (count >= 2) continue; // keep charts diverse — at most 2 tracks per primary artist
           seen.add(k);
+          artistCount.set(artistKey, count + 1);
           out.push(t);
           if (out.length >= limit) return out;
         }
@@ -472,7 +491,7 @@ export const jiosaavn = {
     if (id.startsWith("playlist:")) {
       const lid = id.slice("playlist:".length);
       const data = await fetchJson(apiUrl("playlist.getDetails", { listid: lid }));
-      const songs: JioSong[] = data?.songs ?? [];
+      const songs: JioSong[] = data?.songs ?? data?.list ?? [];
       return {
         id: `jiosaavn:playlist:${data?.listid ?? lid}`,
         source: "jiosaavn",
@@ -664,74 +683,56 @@ export const jiosaavn = {
   },
 
   home: async (): Promise<{ sections: { id: string; title: string; tracks: Track[] }[]; playlists: Collection[]; languagePlaylists: Record<string, Collection[]>; localCount: number }> => {
-    const [hiMods, enMods, teMods, taMods] = await Promise.allSettled([
-      fetchJson(apiUrl("content.getBrowseModules", { language: "hindi" })),
-      fetchJson(apiUrl("content.getBrowseModules", { language: "english" })),
-      fetchJson(apiUrl("content.getBrowseModules", { language: "telugu" })),
-      fetchJson(apiUrl("content.getBrowseModules", { language: "tamil" })),
-    ]);
-    const hi = hiMods.status === "fulfilled" ? hiMods.value : {};
-    const en = enMods.status === "fulfilled" ? enMods.value : {};
-    const te = teMods.status === "fulfilled" ? teMods.value : {};
-    const ta = taMods.status === "fulfilled" ? taMods.value : {};
-
-    const collections: Collection[] = [];
-    const seen = new Set<string>();
-    const add = (c: Collection) => {
-      if (seen.has(c.id)) return;
-      seen.add(c.id);
-      collections.push(c);
-    };
+    // `content.getBrowseModules` returns the identical (Hindi) payload for every
+    // language, so the mixed feed is built from language-specific charts instead.
+    const langs = ["English", "Hindi", "Telugu", "Tamil"] as const;
 
     const languagePlaylists: Record<string, Collection[]> = {};
-    for (const lang of ["English", "Hindi", "Telugu", "Tamil"]) {
-      try {
-        const res = await fetchJson(apiUrl("search.getPlaylistResults", { q: `${lang} hits`, p: 1, n: 12, ctx: "web6dot0", api_version: 4 }));
-        languagePlaylists[lang] = (res?.results ?? []).map(mapPlaylistCollection).slice(0, 12);
-      } catch {
-        languagePlaylists[lang] = [];
-      }
-    }
+    await Promise.allSettled(
+      langs.map(async (lang) => {
+        try {
+          const res = await fetchJson(apiUrl("search.getPlaylistResults", { q: `${lang} hits`, p: 1, n: 12, ctx: "web6dot0", api_version: 4 }));
+          const lower = lang.toLowerCase();
+          const results = (res?.results ?? []).filter((p: any) => {
+            const plang = String(p?.more_info?.language ?? "").toLowerCase();
+            return !plang || plang === lower;
+          });
+          languagePlaylists[lang] = results.map(mapPlaylistCollection).slice(0, 12);
+        } catch {
+          languagePlaylists[lang] = [];
+        }
+      })
+    );
 
-    for (const mods of [hi, en, te, ta]) {
-      for (const p of mods?.top_playlists ?? []) add(mapPlaylistCollection(p));
-      for (const t of mods?.new_trending ?? []) {
-        if (t?.details) add(mapPlaylistCollection({ ...t.details, count: t.details.song_count }));
-      }
-      for (const c of mods?.charts ?? []) {
-        if (c?.type === "playlist") add(mapPlaylistCollection({ listid: c.id, listname: c.title, image: c.image, firstname: c.more_info?.firstname, count: undefined }));
-      }
-      for (const a of mods?.new_albums ?? []) add(mapAlbumCollection(a));
-    }
+    // Interleave helper: merge per-language lists round-robin so the default
+    // feed and shelves are mixed across languages instead of Hindi-only.
+    const interleave = <T,>(arrays: T[][]): T[] => {
+      const out: T[] = [];
+      const max = Math.max(0, ...arrays.map((a) => a.length));
+      for (let i = 0; i < max; i++) for (const a of arrays) if (i < a.length) out.push(a[i]);
+      return out;
+    };
+    const interleaveCollections = (lists: Collection[][]) => interleave(lists);
+
+    // Charts per language (full tracks)
+    const chartResults = await Promise.allSettled(
+      langs.map((l) => jiosaavn.chartTracks(l.toLowerCase(), 24))
+    );
+    const byLang: Record<string, Track[]> = {};
+    langs.forEach((l, i) => {
+      byLang[l] = chartResults[i].status === "fulfilled" ? chartResults[i].value : [];
+    });
+
+    const mixedTracks = interleave([byLang.Hindi, byLang.English, byLang.Telugu, byLang.Tamil]);
+    const mixedPlaylists = interleaveCollections(langs.map((l) => languagePlaylists[l] ?? []));
 
     const sections: { id: string; title: string; tracks: Track[] }[] = [];
+    if (mixedTracks.length) sections.push({ id: "trending-mixed", title: "Trending", tracks: mixedTracks });
+    if (byLang.Hindi.length) sections.push({ id: "trending-hi", title: "Trending in Hindi", tracks: byLang.Hindi });
+    if (byLang.English.length) sections.push({ id: "trending-en", title: "Trending in English", tracks: byLang.English });
+    if (byLang.Telugu.length) sections.push({ id: "trending-te", title: "Trending in Telugu", tracks: byLang.Telugu });
+    if (byLang.Tamil.length) sections.push({ id: "trending-ta", title: "Trending in Tamil", tracks: byLang.Tamil });
 
-    async function loadPlaylistTracks(listId: string | undefined, limit = 24): Promise<Track[]> {
-      if (!listId) return [];
-      try {
-        const pl = await jiosaavn.collection(`playlist:${listId}`);
-        return (pl.tracks ?? []).slice(0, limit);
-      } catch {
-        return [];
-      }
-    }
-
-    const hiChartId = hi?.charts?.[0]?.id ?? hi?.new_trending?.[0]?.details?.listid ?? hi?.top_playlists?.[0]?.listid;
-    const enChartId = en?.charts?.[0]?.id ?? en?.new_trending?.[0]?.details?.listid ?? en?.top_playlists?.[0]?.listid;
-    const hiTrendingId = hi?.new_trending?.[0]?.details?.listid ?? hi?.charts?.[1]?.id;
-    const enTrendingId = en?.new_trending?.[0]?.details?.listid ?? en?.charts?.[1]?.id;
-
-    const [hiTracks, enTracks, hiNewTracks] = await Promise.all([
-      loadPlaylistTracks(hiChartId),
-      loadPlaylistTracks(enChartId),
-      loadPlaylistTracks(hiTrendingId),
-    ]);
-
-    if (hiTracks.length) sections.push({ id: "trending-hi", title: "Trending in Hindi", tracks: hiTracks });
-    if (enTracks.length) sections.push({ id: "trending-en", title: "Trending in English", tracks: enTracks });
-    if (hiNewTracks.length && hiNewTracks[0]?.id !== hiTracks[0]?.id)
-      sections.push({ id: "new-hi", title: "New & Noteworthy", tracks: hiNewTracks });
-
-    return { sections, playlists: collections.slice(0, 48), languagePlaylists, localCount: 0 };
+    return { sections, playlists: mixedPlaylists.slice(0, 48), languagePlaylists, localCount: 0 };
   },
 };

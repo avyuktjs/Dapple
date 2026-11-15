@@ -9,17 +9,22 @@
   --color-mute-2: #5d5e66;
   --color-accent: #aabaff;
   --color-accent-2: #7f96ee;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
-  /* listenfree-style SF Pro stack used in the player */
-  --font-player: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-player: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 :root { color-scheme: dark; --nav-h: 64px; }
 html, body, #root { min-height: 100%; }
 body { margin: 0; background: var(--color-ink); color: #f1f1f3; font-family: Inter, ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-* { -webkit-tap-highlight-color: transparent; }
+/* Default: nothing selectable in the app UI. Lyrics are clickable, not selectable. */
+* { -webkit-user-select: none; user-select: none; }
+.np-player, .nowbar { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-select: text; }
 button { cursor: pointer; }
+/* No focus ring: controls should not show a "selected" outline on click/Tab */
+:focus,
+:focus-visible { outline: none; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { border-radius: 999px; background: #303036; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -34,13 +39,13 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
 
-/* Seek bar — Now Playing */
-.np-seek { appearance: none; height: 4px !important; border-radius: 999px; cursor: pointer; transition: height .18s ease; }
-.np-seek:hover { height: 6px !important; }
-.np-seek::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 6px rgb(0 0 0 / .45); transition: transform .15s ease; transform: scale(1); }
-.np-seek::-webkit-slider-thumb:hover { transform: scale(1.15); }
-.np-seek:active::-webkit-slider-thumb { transform: scale(1.05); }
-.np-seek::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgb(0 0 0 / .45); }
+/* Seek bar — Now Playing (listenfree/Apple-style: 4px track, 12px thumb) */
+.np-seek { appearance: none; height: 4px !important; border-radius: 9999px; cursor: pointer; accent-color: #fff; transition: none; }
+.np-seek:hover { height: 4px !important; }
+.np-seek::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 9999px; background: #fff; border: 0; box-shadow: 0 1px 4px #00000073; cursor: pointer; transition: none; }
+.np-seek::-webkit-slider-thumb:hover { transform: none; }
+.np-seek:active::-webkit-slider-thumb { transform: none; }
+.np-seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 9999px; background: #fff; box-shadow: 0 1px 4px #00000073; cursor: pointer; }
 
 /* Animated "now playing" equalizer bars (list rows) */
 @keyframes eqbar { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
@@ -51,9 +56,9 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .eqbars.paused > i { animation-play-state: paused; transform: scaleY(.5); opacity: .55; }
 @media (prefers-reduced-motion: reduce) { .eqbars > i { animation: none; transform: scaleY(.6); } }
 
-/* NowPlaying font override — SF Pro like listenfree */
+/* NowPlaying font override — SF Pro-like stack */
 .np-player {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -70,6 +75,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .np-enter {
   animation: np-slide-up 0.44s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
+/* Once dragging starts the animation is removed so inline transforms can take over. */
 .np-enter-fade {
   animation: np-fade-in 0.32s ease both;
 }
@@ -113,7 +119,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .side-rail .rail-item.active { background: transparent; }
 .mobile-dock { background: rgb(10 10 12 / .88); border-top: 1px solid #ffffff10; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
 
-.nowbar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 64px; padding: 10px 16px; background: transparent; border: none; border-radius: 0; box-shadow: none; z-index: 100; }
+.nowbar { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 64px; padding: 10px 16px; background: #0d0d10; border: none; border-top: 1px solid rgba(255,255,255,0.07); border-radius: 0; box-shadow: 0 -12px 30px rgba(0,0,0,0.45); z-index: 100; }
 .nowbar-track { display: flex; min-width: 0; align-items: center; gap: 12px; max-width: 340px; }
 .nowbar-transport { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
 .nowbar-control { display: inline-flex; align-items: center; justify-content: center; color: #f0f0f2; transition: color .16s, transform .16s; }

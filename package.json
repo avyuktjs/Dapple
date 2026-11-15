@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/core": "^8.6.2",
     "@clerk/clerk-react": "^5.61.12",
     "@clerk/react": "^6.18.6",
     "@fastify/compress": "^8.3.1",

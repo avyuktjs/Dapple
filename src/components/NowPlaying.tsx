@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   ChevronDown,
   SkipForward,
   Heart,
   Info,
+  List,
   ListMusic,
   ListPlus,
   GripVertical,
@@ -23,11 +25,25 @@ import {
   Shuffle,
   Volume2,
   VolumeX,
+  Rewind,
+  FastForward,
 } from "lucide-react";
 import { usePlayer } from "../lib/store";
 import { fmtTime } from "../lib/format";
-import { artworkVariant, ArtistName, Artwork, TrackOptionsMenuButton } from "./ui";
+import { artworkVariant, ArtistName, Artwork, TrackOptionsMenuButton, ExplicitBadge } from "./ui";
 import type { LyricLine } from "../../shared/types";
+
+const PLAYER_ICONS = {
+  lyrics: "/icons/player/lyrics.png",
+  back: "/icons/player/prev.svg",
+  pause: "/icons/player/pause.png",
+  play: "/icons/player/play.svg",
+  next: "/icons/player/next.svg",
+  queue: "/icons/player/queue.png",
+  shuffle: "/icons/player/shuffle.png",
+  repeat: "/icons/player/repeat.png",
+  autoplay: "/icons/player/autoplay.png",
+};
 
 /* ─────────────────────────────────────────────────────────
    Seek bar
@@ -41,7 +57,12 @@ function SeekBar({
   duration: number;
   onSeek: (v: number) => void;
 }) {
-  const pct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
+  /* Keep the thumb local while the user is dragging so it never snaps back
+     against store updates; seek throttled live, full seek on release. */
+  const [preview, setPreview] = useState<number | null>(null);
+  const lastSeekAt = useRef(0);
+  const shown = preview ?? Math.min(position, duration || 0);
+  const pct = duration > 0 ? Math.min(100, (shown / duration) * 100) : 0;
   return (
     <div>
       <input
@@ -49,8 +70,33 @@ function SeekBar({
         min={0}
         max={duration || 0}
         step={0.5}
-        value={Math.min(position, duration || 0)}
-        onChange={(e) => onSeek(Number(e.target.value))}
+        value={Math.min(shown, duration || 0)}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          setPreview(v);
+          const now = Date.now();
+          if (now - lastSeekAt.current >= 80) {
+            lastSeekAt.current = now;
+            onSeek(v);
+          }
+        }}
+        onPointerDown={() => {
+          lastSeekAt.current = 0;
+        }}
+        onPointerUp={(e) => {
+          onSeek(Number(e.currentTarget.value));
+          setPreview(null);
+        }}
+        onPointerCancel={(e) => {
+          onSeek(Number(e.currentTarget.value));
+          setPreview(null);
+        }}
+        onBlur={() => {
+          if (preview !== null) {
+            onSeek(preview);
+            setPreview(null);
+          }
+        }}
         aria-label="Seek"
         className="np-seek w-full"
         style={{
@@ -58,10 +104,61 @@ function SeekBar({
         }}
       />
       <div className="mt-1 flex justify-between text-[11px] tabular-nums text-white/40">
-        <span>{fmtTime(position)}</span>
-        <span>-{fmtTime(Math.max(0, duration - position))}</span>
+        <span>{fmtTime(shown)}</span>
+        <span>-{fmtTime(Math.max(0, duration - shown))}</span>
       </div>
     </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────
+   Marquee — drifts only when the text is wider than its box
+───────────────────────────────────────────────────────── */
+function Marquee({ text, className = "" }: { text: string; className?: string }) {
+  const outerRef = useRef<HTMLSpanElement>(null);
+  const measureRef = useRef<HTMLSpanElement>(null);
+  const [shift, setShift] = useState(0);
+
+  useEffect(() => {
+    const measure = () => {
+      const outer = outerRef.current;
+      const inner = measureRef.current;
+      if (!outer || !inner) return;
+      setShift(Math.max(0, Math.ceil(inner.scrollWidth - outer.clientWidth)));
+    };
+    measure();
+    const raf = requestAnimationFrame(measure);
+    void document.fonts?.ready.then(measure).catch(() => {});
+    const ro = new ResizeObserver(measure);
+    if (outerRef.current) ro.observe(outerRef.current);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [text]);
+
+  const scrolling = shift > 0;
+
+  return (
+    <span ref={outerRef} className={`relative block overflow-hidden ${className}`}>
+      <span
+        ref={measureRef}
+        aria-hidden
+        className="pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap"
+      >
+        {text}
+      </span>
+      <span
+        className={`block whitespace-nowrap ${scrolling ? "np-marquee" : "truncate"}`}
+        style={
+          scrolling
+            ? ({ "--np-shift": `-${shift}px`, animationDuration: `${Math.max(7, shift / 18)}s` } as React.CSSProperties)
+            : undefined
+        }
+      >
+        {text}
+      </span>
+    </span>
   );
 }
 
@@ -139,22 +236,22 @@ function LyricsPanel({
 
   const edgeMask: React.CSSProperties = {
     maskImage:
-      "linear-gradient(to bottom, transparent 0%, black 10%, black 84%, transparent 100%)",
+      "linear-gradient(to bottom, transparent 0%, black 6%, black 94%, transparent 100%)",
     WebkitMaskImage:
-      "linear-gradient(to bottom, transparent 0%, black 10%, black 84%, transparent 100%)",
+      "linear-gradient(to bottom, transparent 0%, black 6%, black 94%, transparent 100%)",
   };
 
   const followChip = follow ? null : (
-    <div className="pointer-events-none absolute bottom-24 inset-x-0 z-10 flex justify-center">
+    <div className="pointer-events-none absolute inset-x-0 bottom-24 z-10 flex justify-center">
       <button
         onClick={() => {
           setFollow(true);
           scrollToActive();
         }}
-        className="np-chip-in pointer-events-auto flex items-center gap-2 rounded-full border border-accent/40 bg-[#16161acc] px-5 py-2.5 text-[12.5px] font-semibold text-white shadow-lg shadow-black/50 backdrop-blur-md transition hover:border-accent/70 hover:text-accent"
+        className="np-chip-in pointer-events-auto flex h-9 items-center gap-1.5 rounded-full bg-white/10 pl-3 pr-4 text-[12px] font-medium text-white/85 backdrop-blur-md transition-colors duration-150 hover:bg-white/15 hover:text-white"
         aria-label="Follow lyrics"
       >
-        <MessageSquareQuote size={15} />
+        <MessageSquareQuote size={14} className="text-white/70" />
         Follow lyrics
       </button>
     </div>
@@ -166,29 +263,39 @@ function LyricsPanel({
         <div
           ref={containerRef}
           className="h-full overflow-y-auto overscroll-contain no-scrollbar"
-          style={edgeMask}
+          style={{ touchAction: "pan-y" }}
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="px-4 pt-12 pb-40 np-lyrics-in lg:pl-16 lg:pr-10">
-            {lines.map((line, i) => {
-              const isActive = i === activeIdx;
-              const dist = Math.abs(i - activeIdx);
-              const opacity = isActive ? 1 : Math.max(0.34, 0.68 - dist * 0.085);
+          <div className="px-5 pt-20 pb-96 np-lyrics-in lg:pl-6 lg:pr-14 lg:ml-[20px]">
+            {lines.map((line, idx) => {
+              const isActive = idx === activeIdx;
+              const dist = Math.abs(idx - activeIdx);
+              const opacity = isActive ? 1 : Math.max(0.38, 0.66 - dist * 0.11);
+              const blur = isActive ? 0 : Math.min(1.2, 0.2 + dist * 0.25);
               return (
                 <button
-                  key={i}
+                  key={idx}
                   ref={isActive ? activeRef : undefined}
                   onClick={() => line.time > 0 && onSeek(line.time)}
-                  className="block w-full text-left"
+                  className="block w-full cursor-pointer text-left text-[29px] leading-snug md:text-[34px] lg:text-[41px] lg:leading-[1.18]"
                   style={{
-                    marginBottom: "1.05rem",
-                    fontSize: "clamp(23px, 5.8vw, 33px)",
-                    fontWeight: isActive ? 800 : 570,
-                    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, "Helvetica Neue", Arial, sans-serif',
-                    lineHeight: 1.22,
-                    letterSpacing: "-0.013em",
-                    color: isActive ? "#ffffff" : "rgba(255,255,255,0.66)",
+                    marginBottom: "1.2rem",
+                    padding: "0 8px",
+                    fontWeight: 700,
+                    fontFamily: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+                    lineHeight: 1.18,
+                    letterSpacing: "-0.02em",
+                    overflowWrap: "anywhere",
+                    wordBreak: "break-word",
+                    whiteSpace: "normal",
+                    color: isActive ? "#ffffff" : "rgba(255,255,255,0.52)",
                     opacity,
-                    transition: "opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), color 0.55s cubic-bezier(0.22, 1, 0.36, 1)",
+                    filter: `blur(${blur}px)`,
+                    transform: "translateZ(0)",
+                    transformOrigin: "left center",
+                    textShadow: "none",
+                    willChange: "opacity, filter, color",
+                    transition: "none",
                   }}
                 >
                   {line.text || "\u00A0"}
@@ -208,20 +315,23 @@ function LyricsPanel({
         <div
           ref={containerRef}
           className="h-full overflow-y-auto overscroll-contain no-scrollbar"
-          style={edgeMask}
+          style={{ touchAction: "pan-y" }}
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="px-4 pt-16 pb-40 np-lyrics-in lg:pl-16">
+          <div className="px-4 pt-16 pb-40 np-lyrics-in lg:pl-2">
             {plain.split("\n").map((line, i) => (
               <p
                 key={i}
+                className="block w-full text-[17px] md:text-[19px] lg:text-[21px]"
                 style={{
                   marginBottom: "1.5rem",
-                  fontSize: "clamp(23px, 6vw, 33px)",
                   fontWeight: 750,
+                  fontFamily: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
                   lineHeight: 1.25,
-                  letterSpacing: "-0.013em",
+                  letterSpacing: "-0.02em",
                   color: "#ffffff",
-                  opacity: 0.55,
+                  opacity: 0.62,
+                  textShadow: "none",
                 }}
               >
                 {line || "\u00A0"}
@@ -425,11 +535,13 @@ function QueuePanel({
         <div
           className="min-h-0 flex-1 overflow-y-auto no-scrollbar"
           style={{
+            touchAction: "pan-y",
             maskImage:
               "linear-gradient(to bottom, transparent 0%, black 5%, black 93%, transparent 100%)",
             WebkitMaskImage:
               "linear-gradient(to bottom, transparent 0%, black 5%, black 93%, transparent 100%)",
           }}
+          onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="px-3 pb-6 pt-3">
             {queue.map((track, i) => (
@@ -565,42 +677,54 @@ function useDragDismiss(onDismiss: () => void) {
   const prevY = useRef(0);
   const prevT = useRef(0);
   const active = useRef(false);
+  const raf = useRef(0);
+  const pending = useRef(0);
+
+  const apply = (dy: number) => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.transform = `translate3d(0, ${Math.max(0, dy)}px, 0)`;
+    // Stay fully opaque — the player reads as a solid sheet while it moves.
+    el.style.opacity = "1";
+  };
 
   const setTransform = (dy: number, animated: boolean) => {
     const el = ref.current;
     if (!el) return;
-    const clamped = Math.max(0, dy);
     el.style.transition = animated
-      ? "transform 0.36s cubic-bezier(0.32,0.72,0,1), opacity 0.32s ease"
+      ? "transform 0.42s cubic-bezier(0.32, 0.72, 0, 1)"
       : "none";
-    el.style.transform = `translateY(${clamped}px)`;
-    // Fade out as it drags: 0px → full, 300px → 0.4
-    el.style.opacity = String(Math.max(0.35, 1 - clamped / 380));
+    apply(dy);
   };
 
   const dismiss = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.transition = "transform 0.28s cubic-bezier(0.4,0,1,1), opacity 0.24s ease";
-    el.style.transform = "translateY(110%)";
-    el.style.opacity = "0";
-    setTimeout(onDismiss, 280);
+    el.style.transition = "transform 0.3s cubic-bezier(0.4, 0, 0.9, 1)";
+    el.style.transform = "translateY(100%)";
+    setTimeout(onDismiss, 290);
   }, [onDismiss]);
 
   const snapBack = useCallback(() => {
     setTransform(0, true);
-    // Restore opacity
-    const el = ref.current;
-    if (el) el.style.opacity = "1";
   }, []);
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
+    // Never hijack taps/drags that belong to controls (buttons, sliders, links).
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a, input, textarea, select, [role='button'], [role='menuitem'], [data-no-drag]")) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     active.current = true;
     startY.current = e.clientY;
     prevY.current = e.clientY;
     prevT.current = Date.now();
     const el = ref.current;
-    if (el) el.style.transition = "none";
+    if (el) {
+      // The enter animation fills `transform`; drop it so dragging can take over.
+      el.classList.remove("np-enter");
+      el.style.transition = "none";
+      el.style.willChange = "transform";
+    }
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }, []);
 
@@ -608,17 +732,29 @@ function useDragDismiss(onDismiss: () => void) {
     if (!active.current) return;
     prevY.current = e.clientY;
     prevT.current = Date.now();
-    setTransform(e.clientY - startY.current, false);
+    pending.current = e.clientY - startY.current;
+    // Batch style writes to the animation frame so the sheet follows the finger 1:1.
+    if (!raf.current) {
+      raf.current = requestAnimationFrame(() => {
+        raf.current = 0;
+        apply(pending.current);
+      });
+    }
   }, []);
 
   const onPointerUp = useCallback(
     (e: React.PointerEvent) => {
       if (!active.current) return;
       active.current = false;
+      if (raf.current) {
+        cancelAnimationFrame(raf.current);
+        raf.current = 0;
+      }
       const dy = e.clientY - startY.current;
+      apply(dy);
       const dt = Math.max(1, Date.now() - prevT.current);
       const vel = (e.clientY - prevY.current) / dt;
-      if (dy > 120 || vel > 0.45) {
+      if (dy > 110 || vel > 0.5) {
         dismiss();
       } else {
         snapBack();
@@ -631,83 +767,156 @@ function useDragDismiss(onDismiss: () => void) {
 }
 
 /* ─────────────────────────────────────────────────────────
-   MoreMenu — popover for the ⋯ button.
-   Actions: play next / add to queue / download / sleep timer
+   MoreDrawer — bottom sheet for the ⋯ button.
+   Items: Loop · Shuffle · Add to playlist · Download
 ───────────────────────────────────────────────────────── */
-function MoreMenu({ onClose }: { onClose: () => void }) {
+function MoreDrawer({ onClose }: { onClose: () => void }) {
   const current = usePlayer((s) => s.current);
-  const enqueue = usePlayer((s) => s.enqueue);
+  const shuffle = usePlayer((s) => s.shuffle);
+  const toggleShuffle = usePlayer((s) => s.toggleShuffle);
+  const repeat = usePlayer((s) => s.repeat);
+  const cycleRepeat = usePlayer((s) => s.cycleRepeat);
   const download = usePlayer((s) => s.download);
   const downloaded = usePlayer((s) => s.downloaded);
-  const sleepAt = usePlayer((s) => s.sleepAt);
-  const setSleep = usePlayer((s) => s.setSleep);
-  const notify = usePlayer((s) => s.notify);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const playlists = usePlayer((s) => s.playlists);
+  const addToPlaylist = usePlayer((s) => s.addToPlaylist);
+  const createPlaylist = usePlayer((s) => s.createPlaylist);
+
+  const [view, setView] = useState<"root" | "playlist">("root");
+  const [newName, setNewName] = useState("");
 
   useEffect(() => {
-    const onPointer = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) onClose();
-    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    window.addEventListener("pointerdown", onPointer);
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onPointer);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   if (!current) return null;
   const isDownloaded = downloaded.includes(current.id);
-  const minsLeft = sleepAt ? Math.max(0, Math.ceil((sleepAt - Date.now()) / 60000)) : 0;
-
-  const cycleSleep = () => {
-    const steps = [15, 30, 45, 60];
-    if (!sleepAt) {
-      setSleep(15);
-      notify("Sleep timer: 15 min");
-      return;
-    }
-    const remaining = Math.ceil((sleepAt - Date.now()) / 60000);
-    const idx = steps.findIndex((m) => remaining <= m);
-    const next = idx === -1 || idx === steps.length - 1 ? null : steps[idx + 1];
-    setSleep(next);
-    notify(next ? `Sleep timer: ${next} min` : "Sleep timer off");
-  };
+  const loopLabel = repeat === "one" ? "One" : repeat === "all" ? "All" : "Off";
 
   const item =
-    "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-white/85 transition hover:bg-white/6 active:bg-white/10";
+    "flex w-full items-center gap-4 rounded-2xl px-3 py-3 text-left text-[14.5px] font-medium text-white/90 transition active:bg-white/8";
+  const iconBox =
+    "grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/8";
+
+  const sheetBg = { background: "#000000", boxShadow: "0 -18px 50px rgba(0,0,0,0.7)" };
 
   return (
-    <div
-      ref={rootRef}
-      role="menu"
-      className="absolute right-0 top-full z-40 mt-2 w-56 rounded-2xl p-1.5"
-      style={{ background: "#1e1e21", boxShadow: "0 18px 50px rgba(0,0,0,0.65)" }}
-    >
-      <button className={item} role="menuitem" onClick={() => { enqueue(current, true); onClose(); }}>
-        <Play size={16} fill="currentColor" className="shrink-0 text-white/55" />
-        Play next
-      </button>
-      <button className={item} role="menuitem" onClick={() => { enqueue(current, false); onClose(); }}>
-        <ListPlus size={17} className="shrink-0 text-white/55" />
-        Add to queue
-      </button>
-      <button className={item} role="menuitem" onClick={() => { void download(current); onClose(); }}>
-        {isDownloaded
-          ? <Check size={17} className="shrink-0 text-accent" />
-          : <Download size={17} className="shrink-0 text-white/55" />}
-        {isDownloaded ? "Downloaded" : "Download"}
-      </button>
-      <button className={item} role="menuitem" onClick={cycleSleep}>
-        <Moon size={17} className="shrink-0 text-white/55" />
-        Sleep timer
-        <span className="ml-auto text-[11px] tabular-nums text-white/35">
-          {sleepAt ? `${minsLeft}m` : "Off"}
-        </span>
-      </button>
+    <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true">
+      {/* Backdrop */}
+      <button aria-label="Close" className="absolute inset-0 h-full w-full bg-black/60" onClick={onClose} />
+
+      {/* Sheet */}
+      <div
+        className="np-enter absolute inset-x-0 bottom-0 mx-auto max-w-md rounded-t-[28px] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3"
+        style={sheetBg}
+      >
+        <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-white/15" />
+
+        {view === "root" ? (
+          <>
+            {/* Loop */}
+            <button className={item} onClick={() => cycleRepeat()}>
+              <span className={iconBox}>
+                <img src={PLAYER_ICONS.repeat} alt="" className="h-[18px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+              </span>
+              <span className="flex-1">Loop</span>
+              <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${repeat !== "off" ? "bg-white/14 text-white" : "bg-white/6 text-white/50"}`}>{loopLabel}</span>
+            </button>
+
+            {/* Shuffle */}
+            <button className={item} onClick={() => toggleShuffle()}>
+              <span className={iconBox}>
+                <img src={PLAYER_ICONS.shuffle} alt="" className="h-[18px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+              </span>
+              <span className="flex-1">Shuffle</span>
+              <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${shuffle ? "bg-white/14 text-white" : "bg-white/6 text-white/50"}`}>{shuffle ? "On" : "Off"}</span>
+            </button>
+
+            {/* Add to playlist */}
+            <button className={item} onClick={() => setView("playlist")}>
+              <span className={iconBox}>
+                <ListMusic size={19} className="text-white/85" />
+              </span>
+              <span className="flex-1">Add to playlist</span>
+              <ChevronDown size={18} className="rotate-90 text-white/45" />
+            </button>
+
+            {/* Download */}
+            <button className={item} onClick={() => { void download(current); }}>
+              <span className={iconBox}>
+                {isDownloaded ? <Check size={19} className="text-accent" /> : <Download size={19} className="text-white/85" />}
+              </span>
+              <span className="flex-1">{isDownloaded ? "Downloaded" : "Download"}</span>
+            </button>
+          </>
+        ) : (
+          <>
+            {/* Add to playlist view */}
+            <div className="mb-2 flex items-center gap-2 px-1">
+              <button
+                onClick={() => setView("root")}
+                className="grid h-9 w-9 place-items-center rounded-full bg-white/6 text-white/80 transition active:scale-90"
+                aria-label="Back"
+              >
+                <ChevronDown size={18} className="rotate-90" />
+              </button>
+              <p className="text-[15px] font-semibold text-white/90">Add to playlist</p>
+            </div>
+
+            <div className="max-h-64 overflow-y-auto">
+              {playlists.length === 0 && (
+                <p className="px-3 py-4 text-[12.5px] text-white/40">No playlists yet — create one below.</p>
+              )}
+              {playlists.map((pl) => {
+                const has = pl.tracks.some((t) => t.id === current.id);
+                return (
+                  <button
+                    key={pl.id}
+                    className={item}
+                    disabled={has}
+                    onClick={() => { void addToPlaylist(pl.id, current); onClose(); }}
+                  >
+                    <span className={iconBox}>
+                      {has ? <Check size={19} className="text-accent" /> : <ListMusic size={19} className="text-white/85" />}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{pl.name}</span>
+                    {has && <span className="text-[11px] text-white/40">Added</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Create new playlist */}
+            <form
+              className="mt-2 flex items-center gap-2 border-t border-white/8 pt-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = newName.trim();
+                if (!name) return;
+                void createPlaylist(name).then(() => setNewName(""));
+              }}
+            >
+              <input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="New playlist name…"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/6 px-3 py-2.5 text-[13.5px] text-white placeholder-white/35 outline-none focus:border-white/25"
+              />
+              <button
+                type="submit"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/10 text-white/85 transition active:scale-95"
+                aria-label="Create playlist"
+              >
+                <ListPlus size={19} />
+              </button>
+            </form>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -715,18 +924,17 @@ function MoreMenu({ onClose }: { onClose: () => void }) {
 function MoreButton({ className, size = 18 }: { className?: string; size?: number }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="relative">
+    <>
       <button
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(true)}
         className={className}
         aria-label="More options"
-        aria-haspopup="menu"
         aria-expanded={open}
       >
         <MoreHorizontal size={size} />
       </button>
-      {open && <MoreMenu onClose={() => setOpen(false)} />}
-    </div>
+      {open && createPortal(<MoreDrawer onClose={() => setOpen(false)} />, document.body)}
+    </>
   );
 }
 
@@ -739,52 +947,94 @@ function MobilePlayer() {
   const {
     current, playing, position, duration,
     setShowNowPlaying, seek, toggle, next, prev,
-    lyrics, lyricsLoading,
+    lyrics, lyricsLoading, loadLyrics,
     favorites, toggleFavorite,
     queue, index,
+    shuffle, repeat, toggleShuffle, cycleRepeat,
+    volume, muted, setVolume, toggleMute,
   } = usePlayer();
 
   const [tab, setTab] = useState<MobileTab>("player");
   const dismiss = useCallback(() => setShowNowPlaying(false), [setShowNowPlaying]);
   const drag = useDragDismiss(dismiss);
 
+  // Retry the lyrics request whenever the lyrics tab is opened without lyrics.
+  useEffect(() => {
+    if (tab === "lyrics") loadLyrics();
+  }, [tab, current?.id, loadLyrics]);
+
   if (!current) return null;
 
   const liked = favorites.some((f) => f.id === current.id);
   const lyricsLines = lyrics?.synced ?? null;
   const lyricsPlain = lyrics?.plain ?? null;
-  const hasLyrics = (lyricsLines && lyricsLines.length > 0) || !!lyricsPlain;
 
-  /* ── Bottom bar — bare icons; tap to open, tap again to go back ── */
   const toggleTab = (t: MobileTab) => setTab((cur) => (cur === t ? "player" : t));
+
+  /* ── Bottom nav: Queue · Lyrics · Info — no background, blends with player ── */
   const bottomBar = (active?: MobileTab) => (
-    <div
-      className="relative z-10 flex shrink-0 items-center justify-around px-10 pt-1"
-      style={{ paddingBottom: "max(14px, env(safe-area-inset-bottom))" }}
-    >
+    <div className="flex shrink-0 items-center justify-center gap-28 px-4 pt-2">
       {([
-        { t: "queue" as MobileTab, Icon: ListMusic, label: "Queue" },
-        { t: "lyrics" as MobileTab, Icon: MessageSquareQuote, label: "Lyrics" },
-        { t: "info" as MobileTab, Icon: Info, label: "Info" },
-      ]).map(({ t, Icon, label }) => {
-        const disabled = t === "lyrics" && !hasLyrics;
+        { t: "queue" as MobileTab, label: "Queue", icon: <img src={PLAYER_ICONS.queue} alt="" className="h-[13px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} /> },
+        { t: "lyrics" as MobileTab, label: "Lyrics", icon: <img src={PLAYER_ICONS.lyrics} alt="" className="h-[18px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} /> },
+        { t: "info" as MobileTab, label: "Info", icon: <Info size={18} /> },
+      ]).map(({ t, label, icon }) => {
         const isActive = active === t;
         return (
           <button
             key={t}
-            onClick={() => !disabled && toggleTab(t)}
+            onClick={() => toggleTab(t)}
             aria-label={label}
             aria-pressed={isActive}
-            className={`grid h-11 w-11 place-items-center rounded-full transition active:scale-90 ${
-              isActive ? "bg-white/15 text-white" : "text-white/70 hover:text-white"
-            } ${disabled ? "pointer-events-none opacity-25" : ""}`}
+            className={`grid h-9 w-9 place-items-center transition active:scale-90 ${
+              isActive ? "text-white opacity-100" : "text-white/70 opacity-70 hover:opacity-100"
+            }`}
           >
-            <Icon size={22} />
+            {icon}
           </button>
         );
       })}
     </div>
   );
+
+  /* ── Seek + transport + volume ── */
+  const controlBlock = (
+    <div className="relative z-10 shrink-0 px-5 pt-4">
+      <SeekBar position={position} duration={duration} onSeek={seek} />
+      <div className="mt-4 flex items-center justify-center gap-14">
+        <button onClick={prev} className="grid h-12 w-12 place-items-center rounded-full transition active:scale-90 active:bg-white/10 opacity-90 hover:opacity-100 hover:bg-white/10" aria-label="Previous">
+          <img src={PLAYER_ICONS.back} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+        </button>
+        <button onClick={toggle} className="grid h-16 w-16 place-items-center rounded-full transition active:scale-95 hover:bg-white/10" aria-label={playing ? "Pause" : "Play"}>
+          <img src={playing ? PLAYER_ICONS.pause : PLAYER_ICONS.play} alt="" className="h-12 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+        </button>
+        <button onClick={() => next()} className="grid h-12 w-12 place-items-center rounded-full transition active:scale-90 active:bg-white/10 opacity-90 hover:opacity-100 hover:bg-white/10" aria-label="Next">
+          <img src={PLAYER_ICONS.next} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+        </button>
+      </div>
+
+    </div>
+  );
+
+  /* ── Bottom tab strip — transparent, blends with player background ── */
+  const bottomBand = (active?: MobileTab) => (
+    <div
+      className="relative z-20 shrink-0"
+      style={{
+        background: "transparent",
+        paddingBottom: "max(14px, env(safe-area-inset-bottom))",
+      }}
+    >
+      {bottomBar(active)}
+    </div>
+  );
+
+  const dragProps = {
+    onPointerDown: drag.onPointerDown,
+    onPointerMove: drag.onPointerMove,
+    onPointerUp: drag.onPointerUp,
+    onPointerCancel: drag.onPointerUp,
+  };
 
   /* ── Secondary views (Lyrics / Queue / Info) ── */
   if (tab !== "player") {
@@ -793,38 +1043,47 @@ function MobilePlayer() {
         ref={drag.ref}
         className="fixed inset-0 z-50 flex flex-col overflow-hidden np-enter np-player"
         style={{ background: "#0e0e11" }}
+        {...dragProps}
       >
         {current.artwork && (
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              backgroundImage: `url(${artworkVariant(current.artwork, 150)})`,
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-              filter: "blur(70px) brightness(0.15) saturate(0.6)",
-              transform: "scale(1.3)",
-            }}
-          />
+          <>
+            {/* Frosted artwork backdrop — stays visible behind the lyrics */}
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                backgroundImage: `url(${artworkVariant(current.artwork, 150)})`,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+                filter: "blur(46px) brightness(0.78) saturate(1.12)",
+                transform: "scale(1.3)",
+              }}
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  "linear-gradient(to bottom, rgba(11,11,14,0.3) 0%, rgba(11,11,14,0.04) 26%, rgba(11,11,14,0) 58%, rgba(11,11,14,0.3) 100%)",
+              }}
+            />
+          </>
         )}
 
         {/* Draggable mini header */}
         <div
           className="relative z-10 flex shrink-0 cursor-grab touch-none select-none items-center gap-3 px-4 pb-3 active:cursor-grabbing"
           style={{ paddingTop: "max(44px, calc(env(safe-area-inset-top) + 14px))" }}
-          onPointerDown={drag.onPointerDown}
-          onPointerMove={drag.onPointerMove}
-          onPointerUp={drag.onPointerUp}
         >
           <Artwork src={current.artwork} alt={current.title} className="h-10 w-10 shrink-0" rounded="rounded-md" size={150} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] font-semibold leading-tight text-white">{current.title}</p>
-            <p className="truncate text-[11px] text-white/45">
+            <p className="truncate text-[11px] text-white/50">
               <ArtistName track={current} onNavigate={() => setTab("player")} className="hover:text-white hover:underline underline-offset-2" />
             </p>
           </div>
           <button
             onClick={() => setTab("player")}
-            className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-white/65"
+            className="grid h-8 w-8 place-items-center rounded-full bg-black/25 text-white/75 backdrop-blur-md"
             aria-label="Back to player"
             onPointerDown={(e) => e.stopPropagation()}
           >
@@ -833,7 +1092,7 @@ function MobilePlayer() {
         </div>
 
         {/* Content */}
-        <div className="relative z-10 min-h-0 flex-1">
+        <div className="relative z-10 min-h-0 flex-1 overflow-hidden">
           {tab === "lyrics" &&
             (lyricsLoading ? (
               <div className="flex h-full items-center justify-center">
@@ -846,144 +1105,95 @@ function MobilePlayer() {
           {tab === "info" && <InfoPanel current={current} />}
         </div>
 
-        {/* Bare transport — pinned low, above the bottom bar */}
-        <div className="relative z-10 shrink-0 px-5 pb-1 pt-2">
-          <SeekBar position={position} duration={duration} onSeek={seek} />
-          <div className="mt-1 flex items-center justify-center gap-12">
-            <button onClick={prev} className="grid h-11 w-11 place-items-center rounded-full bg-white/[0.02] backdrop-blur-md border border-white/5 text-white/80 hover:bg-white/[0.05] transition active:scale-90" aria-label="Previous">
-              <SkipBack size={28} fill="currentColor" />
-            </button>
-            <button onClick={toggle} className="rounded-full bg-white/[0.02] backdrop-blur-md border border-white/5 text-white/80 hover:bg-white/[0.05] transition active:scale-90" aria-label={playing ? "Pause" : "Play"}>
-              {playing
-                ? <Pause size={44} fill="currentColor" />
-                : <Play size={44} fill="currentColor" />}
-            </button>
-            <button onClick={() => next()} className="grid h-11 w-11 place-items-center rounded-full bg-white/[0.02] backdrop-blur-md border border-white/5 text-white/80 hover:bg-white/[0.05] transition active:scale-90" aria-label="Next">
-              <SkipForward size={28} fill="currentColor" />
-            </button>
-          </div>
-        </div>
-
-        {bottomBar(tab)}
+        {controlBlock}
+        <div className="min-h-2" />
+        {bottomBand(tab)}
       </div>
     );
   }
 
-  /* ── Main player view ──
-     Apple-Music-style: full-bleed artwork fading into the
-     background, bare transport icons, and a row of bare action
-     icons (queue / lyrics / info) at the bottom.
-     Drag zone = the artwork area. Buttons stop drag propagation.
-  ── */
+  /* ── Main player view — full-bleed immersive artwork (fills the screen) ── */
   return (
     <div
       ref={drag.ref}
       className="fixed inset-0 z-50 flex flex-col overflow-hidden np-enter np-player"
-      style={{ background: "#0d0d10" }}
+      style={{ background: "#0d0d10", touchAction: "none" }}
+      {...dragProps}
     >
-      {/* Artwork — full bleed, dominant top half */}
-      <div
-        className="relative shrink-0 touch-none select-none"
-        style={{ height: "clamp(240px, 62dvh, 640px)" }}
-        onPointerDown={drag.onPointerDown}
-        onPointerMove={drag.onPointerMove}
-        onPointerUp={drag.onPointerUp}
-      >
+      {/* Artwork — fills the full page area (no empty void), fading into dark below */}
+      <div className="relative min-h-0 flex-1 touch-none select-none overflow-hidden">
         {current.artwork && (
-          <img
-            src={current.artwork}
-            alt=""
-            aria-hidden
-            loading="eager"
-            fetchPriority="high"
-            decoding="async"
-            className="absolute inset-0 h-full w-full object-cover"
-            style={{ filter: "brightness(0.85)" }}
-          />
+          <>
+            <img
+              src={current.artwork}
+              alt=""
+              aria-hidden
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              draggable={false}
+              className="absolute inset-0 h-full w-full select-none object-cover object-top"
+              style={{ filter: "brightness(0.92)" }}
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  "linear-gradient(to bottom, rgba(13,13,16,0.08) 0%, rgba(13,13,16,0) 18%, rgba(13,13,16,0) 52%, rgba(13,13,16,0.18) 68%, rgba(13,13,16,0.55) 84%, #0d0d10 100%)",
+              }}
+            />
+          </>
         )}
-        {/* fade art into background */}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              "linear-gradient(to bottom, rgba(13,13,16,0.18) 0%, rgba(13,13,16,0) 20%, rgba(13,13,16,0) 42%, rgba(13,13,16,0.55) 72%, rgba(13,13,16,1) 100%)",
-          }}
-        />
-        {/* drag handle pill */}
-        <div
-          className="pointer-events-none absolute left-1/2 -translate-x-1/2"
-          style={{ top: "max(10px, calc(env(safe-area-inset-top) + 4px))" }}
+        {/* Close button — sits on the artwork */}
+        <button
+          onClick={drag.dismiss}
+          className="absolute left-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-full bg-black/35 text-white backdrop-blur-md transition active:scale-90"
+          style={{ top: "max(12px, calc(env(safe-area-inset-top) + 8px))" }}
+          aria-label="Close"
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="h-[5px] w-12 rounded-full bg-white/35" />
-        </div>
-        {/* back button */}
-        <div
-          className="absolute left-4"
-          style={{ top: "max(38px, calc(env(safe-area-inset-top) + 6px))" }}
-        >
-          <button
-            onClick={drag.dismiss}
-            className="grid h-10 w-10 place-items-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition active:scale-90"
-            aria-label="Close"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <ArrowLeft size={21} />
-          </button>
-        </div>
+          <ChevronDown size={22} />
+        </button>
       </div>
 
-      {/* Controls — below art, scrolls if the screen is very short */}
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-evenly overflow-y-auto no-scrollbar px-5 pt-1">
-        {/* Title + actions */}
+      {/* Title block */}
+      <div className="relative z-10 shrink-0 px-5 pb-1 pt-1">
         <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="truncate text-[24px] font-bold leading-tight text-white">{current.title}</h1>
-            <p className="mt-0.5 truncate text-[13px] text-white/50">
+          <div className="min-w-0 pb-0.5 select-none">
+            <h1 className="flex items-center gap-1.5 text-[25px] leading-[1.14] text-white" style={{ fontFamily: "var(--font-player)", fontWeight: 750, letterSpacing: "-0.03em" }}>
+              {current.explicit && <ExplicitBadge className="shrink-0" />}
+              <Marquee text={current.title} />
+            </h1>
+            <p className="mt-1.5 truncate text-[14px] text-white/70">
               <ArtistName track={current} onNavigate={drag.dismiss} className="hover:text-white hover:underline underline-offset-2" />
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               onClick={() => void toggleFavorite(current)}
-              className="grid h-11 w-11 place-items-center rounded-full bg-white/8 transition hover:bg-white/12 active:scale-90"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/15 active:scale-90"
               aria-label={liked ? "Unfavorite" : "Favorite"}
             >
-              <Heart size={19} fill={liked ? "currentColor" : "none"} className={liked ? "text-white" : "text-white/60"} />
+              <Heart
+                size={19}
+                strokeWidth={liked ? 0 : 1.8}
+                fill={liked ? "currentColor" : "none"}
+                className="text-white"
+              />
             </button>
             <MoreButton
-              size={19}
-              className="grid h-11 w-11 place-items-center rounded-full bg-white/8 text-white/60 transition hover:bg-white/12 active:scale-90"
+              size={18}
+              className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/15 active:scale-90"
             />
           </div>
         </div>
-
-        {/* Seek */}
-        <div className="mt-3">
-          <SeekBar position={position} duration={duration} onSeek={seek} />
-        </div>
-
-        {/* Transport — bare icons, optically sized */}
-        <div className="mt-4 flex items-center justify-center gap-12">
-          <button onClick={prev} className="grid h-12 w-12 place-items-center text-white transition active:scale-90" aria-label="Previous">
-            <SkipBack size={34} fill="currentColor" />
-          </button>
-          <button
-            onClick={toggle}
-            className="text-white transition active:scale-90"
-            aria-label={playing ? "Pause" : "Play"}
-          >
-            {playing
-              ? <Pause size={56} fill="currentColor" strokeWidth={0} />
-              : <Play size={56} fill="currentColor" strokeWidth={0} className="translate-x-0.5" />}
-          </button>
-          <button onClick={() => next()} className="grid h-12 w-12 place-items-center text-white transition active:scale-90" aria-label="Next">
-            <SkipForward size={34} fill="currentColor" />
-          </button>
-        </div>
       </div>
 
-      {/* Bottom actions — bare icons, spread (no labels) */}
-      {bottomBar(tab)}
+      {controlBlock}
+      <div className="h-2" />
+
+      {bottomBand(tab)}
     </div>
   );
 }
@@ -1000,8 +1210,8 @@ function DesktopPlayer() {
   const {
     current, playing, position, duration,
     setShowNowPlaying, seek, toggle, next, prev,
-    shuffle, repeat, lyrics, lyricsLoading,
-    favorites, toggleFavorite, toggleShuffle, cycleRepeat,
+    lyrics, lyricsLoading,
+    favorites, toggleFavorite, toggleShuffle, cycleRepeat, shuffle, repeat,
     volume, setVolume, muted, toggleMute,
     queue, index,
   } = usePlayer();
@@ -1024,20 +1234,31 @@ function DesktopPlayer() {
   return (
     <div
       className="relative flex h-full flex-col overflow-hidden np-enter-fade np-player"
-      style={{ background: "#0a0a0c" }}
+      style={{ background: "#0d0d10" }}
     >
-      {/* Subtle art glow */}
+      {/* Ambient artwork glow — the song's own cover, blurred behind everything */}
       {current.artwork && (
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            backgroundImage: `url(${artworkVariant(current.artwork, 150)})`,
-            backgroundSize: "cover",
-            backgroundPosition: "center",
-            filter: "blur(80px) brightness(0.1) saturate(0.5)",
-            transform: "scale(1.3)",
-          }}
-        />
+        <>
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              backgroundImage: `url(${artworkVariant(current.artwork, 500)})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+              opacity: 1,
+              filter: "blur(110px) saturate(1.9) brightness(0.58)",
+              transform: "scale(1.18)",
+            }}
+          />
+          {/* Vignette — keeps text readable while letting the art colours show through */}
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(180deg, rgba(0,0,0,0.18) 0%, rgba(0,0,0,0.05) 32%, rgba(0,0,0,0.28) 54%, rgba(0,0,0,0.78) 100%)",
+            }}
+          />
+        </>
       )}
 
       {/* Top bar — back arrow left, volume pill right */}
@@ -1075,23 +1296,28 @@ function DesktopPlayer() {
         </div>
       </div>
 
-      {/* Main body — player column centered in the space before the lyrics pane */}
-      <div className="relative z-10 flex min-h-0 flex-1">
-        {/* Player column — centered in its zone, dead space split evenly on both sides */}
-        <div className="flex min-h-0 flex-1 items-center justify-center px-8 pb-6">
-          <div className="flex w-full max-w-[340px] flex-col items-start">
+      {/* Main body — cover on the left, lyrics on the right */}
+      <div className="relative z-30 flex min-h-0 flex-1 items-stretch justify-center gap-4 px-6 pb-8 md:px-10 lg:gap-10 pointer-events-none">
+        {/* Player column — cover stays on the LEFT like the reference */}
+        <div
+          className={`pointer-events-auto flex h-full min-h-0 w-full max-w-[440px] flex-none flex-col items-start justify-center gap-3 transition-all duration-500 md:gap-4 lg:pl-[20px]`}
+        >
+          <div className="flex w-full flex-col items-start">
             <div
               className="overflow-hidden rounded-2xl"
               style={{
-                width: "100%",
+                height: "min(52vh, 460px)",
+                maxWidth: "100%",
+                aspectRatio: "1",
                 transition: "width 0.45s cubic-bezier(0.32,0.72,0,1)",
-                boxShadow: "0 30px 90px rgba(0,0,0,0.8), 0 4px 18px rgba(0,0,0,0.5)",
+                boxShadow: "none",
+                borderRadius: "16px",
               }}
             >
               <Artwork
                 src={current.artwork}
                 alt={current.title}
-                className="aspect-square w-full"
+                className="h-full w-full"
                 rounded="rounded-2xl"
                 eager
                 size={500}
@@ -1101,25 +1327,31 @@ function DesktopPlayer() {
             {/* Title row — title/artist left, actions right-aligned to the same edge */}
             <div className="mt-6 flex w-full items-end justify-between gap-4">
               <div className="min-w-0">
-                <h1 className="truncate text-[22px] font-extrabold leading-tight tracking-tight text-white">
+                <h1 className="truncate text-[31px] leading-[1.08] text-white select-none" style={{ fontFamily: "var(--font-player)", fontWeight: 750, letterSpacing: "-0.04em" }}>
+                  {current.explicit && <span className="inline-flex align-middle mr-2"><ExplicitBadge /></span>}
                   {current.title}
                 </h1>
-                <p className="mt-1 truncate text-[13px]">
+                <p className="mt-1 truncate text-[14px]">
                   <ArtistName
                     track={current}
                     onNavigate={dismiss}
-                    className="text-white/65 transition hover:text-white hover:underline underline-offset-2"
+                    className="text-white/80 transition hover:text-white hover:underline underline-offset-2"
                   />
-                  {current.album ? <span className="text-white/35">{` — ${current.album}`}</span> : null}
+                  {current.album ? <span className="text-white/40">{` — ${current.album}`}</span> : null}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   onClick={() => void toggleFavorite(current)}
-                  className="grid h-9 w-9 place-items-center rounded-full bg-white/6 transition hover:bg-white/10"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-white/6 transition-colors duration-150 hover:bg-white/12 active:bg-white/15"
                   aria-label={liked ? "Unfavorite" : "Favorite"}
                 >
-                  <Heart size={17} fill={liked ? "currentColor" : "none"} className={liked ? "text-white" : "text-white/50"} />
+                  <Heart
+                    size={18}
+                    strokeWidth={liked ? 0 : 1.8}
+                    fill={liked ? "currentColor" : "none"}
+                    className={liked ? "text-white" : "text-white/70"}
+                  />
                 </button>
                 <MoreButton
                   size={17}
@@ -1133,40 +1365,38 @@ function DesktopPlayer() {
               <SeekBar position={position} duration={duration} onSeek={seek} />
             </div>
 
-            {/* Transport — bare icons, centered under the seek bar/artwork */}
-            <div className="mt-6 flex w-full items-center justify-center gap-12">
+            {/* Transport — shuffle · previous · play/pause · next · repeat */}
+            <div className="mt-6 flex w-full items-center justify-center gap-6">
               <button
                 onClick={toggleShuffle}
-                className={`grid h-9 w-9 place-items-center rounded-full transition ${
-                  shuffle ? "text-white" : "text-white/35 hover:text-white/65"
-                }`}
+                className={`grid h-12 w-12 shrink-0 place-items-center rounded-full transition-colors duration-150 hover:bg-white/10 ${shuffle ? "text-white" : "text-white/55 hover:text-white/85"}`}
                 aria-label="Shuffle"
               >
-                <Shuffle size={19} />
+                <Shuffle size={24} strokeWidth={2.2} />
               </button>
-              <button onClick={prev} className="grid h-9 w-9 place-items-center text-white/85 transition hover:text-white active:scale-95" aria-label="Previous">
-                <SkipBack size={24} fill="currentColor" />
+              <button onClick={prev} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150 opacity-90 hover:bg-white/10 hover:opacity-100 active:bg-white/15" aria-label="Previous">
+                <img src={PLAYER_ICONS.back} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
               </button>
               <button
                 onClick={toggle}
-                className="text-white transition active:scale-95"
+                className="grid h-16 w-16 shrink-0 aspect-square place-items-center rounded-full transition-colors duration-150 hover:bg-white/10 active:bg-white/15"
                 aria-label={playing ? "Pause" : "Play"}
               >
-                {playing
-                  ? <Pause size={46} fill="currentColor" strokeWidth={0} />
-                  : <Play size={46} fill="currentColor" strokeWidth={0} className="translate-x-0.5" />}
+                <img src={playing ? PLAYER_ICONS.pause : PLAYER_ICONS.play} alt="" className="h-11 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
               </button>
-              <button onClick={() => next()} className="grid h-9 w-9 place-items-center text-white/85 transition hover:text-white active:scale-95" aria-label="Next">
-                <SkipForward size={24} fill="currentColor" />
+              <button onClick={() => next()} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150 opacity-90 hover:bg-white/10 hover:opacity-100 active:bg-white/15" aria-label="Next">
+                <img src={PLAYER_ICONS.next} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
               </button>
               <button
                 onClick={cycleRepeat}
-                className={`grid h-9 w-9 place-items-center rounded-full transition ${
-                  repeat !== "off" ? "text-white" : "text-white/35 hover:text-white/65"
-                }`}
+                className={`relative grid h-12 w-12 shrink-0 place-items-center rounded-full transition-colors duration-150 hover:bg-white/10 ${repeat !== "off" ? "text-white" : "text-white/55 hover:text-white/85"}`}
                 aria-label="Repeat"
               >
-                {repeat === "one" ? <Repeat1 size={19} /> : <Repeat size={19} />}
+                {repeat === "one" ? (
+                  <Repeat1 size={24} strokeWidth={2.2} />
+                ) : (
+                  <Repeat size={24} strokeWidth={2.2} />
+                )}
               </button>
             </div>
           </div>
@@ -1176,9 +1406,9 @@ function DesktopPlayer() {
         {view && (
           <div
             key={view}
-            className="np-panel-in flex min-h-0 shrink-0 flex-col flex-1 min-w-0"
+            className="np-panel-in pointer-events-auto flex min-h-0 shrink-0 flex-col flex-1 min-w-0"
           >
-            <div className="min-h-0 flex-1 pt-2">
+            <div className="min-h-0 flex-1 pt-0">
               {view === "lyrics" &&
                 (lyricsLoading ? (
                   <div className="flex h-full items-center justify-center">
@@ -1206,22 +1436,22 @@ function DesktopPlayer() {
             aria-pressed={view === "lyrics"}
             aria-label="Toggle lyrics"
             title={hasLyrics ? "Toggle lyrics" : "No lyrics available"}
-            className={`grid h-10 w-10 place-items-center rounded-full transition ${
+            className={`grid h-10 w-10 place-items-center rounded-full transition-colors duration-150 ${
               view === "lyrics"
                 ? "bg-white text-black"
-                : "text-white/65 hover:bg-white/8 hover:text-white"
+                : "text-white/65 hover:bg-white/10 hover:text-white"
             } ${!hasLyrics ? "pointer-events-none opacity-25" : ""}`}
           >
-            <MessageSquareQuote size={18} strokeWidth={2.1} />
+            <img src={PLAYER_ICONS.lyrics} alt="" className="h-5 w-auto object-contain" style={{ filter: view === "lyrics" ? "brightness(0)" : "brightness(0) invert(1)" }} draggable={false} />
           </button>
           <button
             onClick={() => toggleView("queue")}
             aria-pressed={view === "queue"}
-            className={`flex items-center gap-2 rounded-full px-3 py-2 text-[12px] font-semibold transition ${
-              view === "queue" ? "bg-white/15 text-white" : "text-white/60 hover:bg-white/8 hover:text-white"
+            className={`flex items-center gap-2 rounded-full px-3 py-2 text-[12px] font-semibold transition-colors duration-150 ${
+              view === "queue" ? "bg-white/15 text-white" : "text-white/60 hover:bg-white/10 hover:text-white"
             }`}
           >
-            <ListMusic size={13} />
+            <img src={PLAYER_ICONS.queue} alt="" className="h-4 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
             Queue
           </button>
           <button

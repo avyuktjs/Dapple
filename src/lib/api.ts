@@ -112,3 +112,13 @@ export const api = {
 
 export const streamUrl = (id: string, download = false) =>
   u(`/api/stream/${encodeURIComponent(id)}${download ? "?dl=1" : ""}`);
+
+/** Absolute artwork-proxy URL, so images also work when the UI is packaged separately. */
+export const artUrl = (url: string) => u(`/api/art?url=${encodeURIComponent(url)}`);
+
+/** API host websocket URL, so rooms also work when the UI is packaged separately. */
+export const wsUrl = (path: string) => {
+  if (API_BASE) return `${API_BASE.replace(/^http/, "ws")}${path}`;
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}${path}`;
+};

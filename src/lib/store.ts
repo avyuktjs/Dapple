@@ -197,6 +197,8 @@ interface State {
   moveInQueue: (from: number, to: number) => void;
 
   setShowNowPlaying: (v: boolean) => void;
+  /** Fetch lyrics for the current track if they aren't loaded yet (e.g. after a failed first attempt). */
+  loadLyrics: () => void;
   setShowQueue: (v: boolean) => void;
   notify: (msg: string) => void;
 
@@ -730,6 +732,20 @@ export const usePlayer = create<State>((set, get) => {
 
     setShowNowPlaying: (v) => set({ showNowPlaying: v }),
     setShowQueue: (v) => set({ showQueue: v }),
+
+    loadLyrics: () => {
+      const track = get().current;
+      if (!track || get().lyrics || get().lyricsLoading) return;
+      set({ lyricsLoading: true });
+      api
+        .lyrics(track)
+        .then((lyrics) => {
+          if (get().current?.id === track.id) set({ lyrics, lyricsLoading: false });
+        })
+        .catch(() => {
+          if (get().current?.id === track.id) set({ lyrics: null, lyricsLoading: false });
+        });
+    },
 
     notify: (msg) => {
       set({ toast: msg });

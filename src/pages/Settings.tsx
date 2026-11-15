@@ -150,7 +150,7 @@ export default function SettingsPage() {
       </section>
 
       <div className="relative">
-        <div className="pointer-events-none select-none blur-sm opacity-50">
+        <div className="pointer-events-none select-none max-h-44 overflow-hidden rounded-2xl blur-sm opacity-50">
           <PluginsPanel />
         </div>
         <div className="absolute inset-0 flex items-center justify-center">
