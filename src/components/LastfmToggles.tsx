@@ -4,6 +4,14 @@ import { useState } from "react";
 export default function LastfmToggles() {
   // Now-playing is OFF by default: Last.fm has no "clear now-playing" API,
   // so the status sticks on the profile until something replaces it.
+  // Default ON: Last.fm announces the current track like Spotify; cleared when the next track plays.
+  const [nowPlaying, setNowPlaying] = useState(() => {
+    try {
+      return localStorage.getItem("dapple.lastfm.nowplaying") !== "0";
+    } catch {
+      return true;
+    }
+  });
   const [scrobble, setScrobble] = useState(() => {
     try {
       return localStorage.getItem("dapple.lastfm.scrobble") !== "0";
@@ -21,6 +29,15 @@ export default function LastfmToggles() {
 
   return (
     <div className="space-y-2 border-t border-white/8 pt-3">
+      <ToggleRow
+        label="Show as now playing"
+        hint="Shows the current track banner on your Last.fm profile, like Spotify. Sticks until the next track starts or it ages out."
+        on={nowPlaying}
+        onChange={(v) => {
+          setNowPlaying(v);
+          save("dapple.lastfm.nowplaying", v);
+        }}
+      />
       <ToggleRow
         label="Scrobble plays"
         hint="Sends a scrobble once you're 50% through a track."

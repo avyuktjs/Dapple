@@ -301,6 +301,14 @@ function relatedTracks(track: Track): Promise<Track[]> {
 let scrobbleSentFor: string | null = null;
 let songStartTs = 0; // epoch seconds when the current song started
 
+/** Whether the user wants the now-playing banner sent to Last.fm (like Spotify). Default ON. */
+const lfNowPlayingPref = () => {
+  try {
+    return localStorage.getItem("dapple.lastfm.nowplaying") !== "0";
+  } catch {
+    return true;
+  }
+};
 const lfScrobblePref = () => {
   try {
     return localStorage.getItem("dapple.lastfm.scrobble") !== "0";
@@ -393,8 +401,11 @@ export const usePlayer = create<State>((set, get) => {
       a.volume = effectiveVolume();
       set({ playing: true, loading: false });
       startTicker(tickerCb);
-      // Dapple deliberately never sends track.updateNowPlaying to Last.fm:
-      // there is no API to clear the now-playing banner once it is set.
+      // Last.fm: announce the current track (spotify-style banner). It stays
+      // until the next track starts or it ages out — Last.fm has no clear API.
+      if (lfNowPlayingPref()) {
+        void api.lastfmNowPlaying({ artist: track.artist, title: track.title, album: track.album ?? undefined, duration: track.duration }).catch(() => {});
+      }
       // Recent plays live in the browser (localStorage) — this device decides its own list.
       set((s) => {
         const filtered = s.history.filter((h) => h.track.id !== track.id);
