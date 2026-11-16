@@ -11,8 +11,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.png", "icon.png", "icon-maskable.png", "apple-touch-icon.png"],
       manifest: {
-        name: "Dapple",
-        short_name: "Dapple",
+        name: "Dapple Music",
+        short_name: "Dapple Music",
         description: "Ad-free, legal, self-hosted music streaming.",
         theme_color: "#0d0069",
         background_color: "#0d0069",

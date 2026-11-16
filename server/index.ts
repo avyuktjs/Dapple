@@ -386,7 +386,7 @@ async function resolveTrack(id: string): Promise<Track> {
 
 app.get("/api/health", async () => ({
   ok: true,
-  app: "Dapple",
+  app: "Dapple Music",
   musicDir: "",
   sources: ["dapple"],
   upstream: "dapple",
@@ -495,7 +495,7 @@ async function lyricsSearchTracks(q: string): Promise<Track[]> {
     const url = new URL("https://lrclib.net/api/search");
     url.searchParams.set("q", query);
     const res = await fetch(url, {
-      headers: { "user-agent": "Dapple/0.1 (self-hosted music player)" },
+      headers: { "user-agent": "Dapple Music/0.1 (self-hosted music player)" },
       signal: AbortSignal.timeout(4_000),
     });
     if (!res.ok) return [];
@@ -722,7 +722,7 @@ app.get<{ Params: { id: string } }>("/api/collections/:id", async (req, reply) =
 });
 
 /** Image proxy: routes upstream artwork (JioSaavn CDN etc.) through our own origin so
- *  user-facing URLs stay on the Dapple host instead of exposing third-party CDNs. */
+ *  user-facing URLs stay on the Dapple Music host instead of exposing third-party CDNs. */
 app.get<{ Querystring: { url?: string } }>("/api/art", async (req, reply) => {
   const u = req.query?.url;
   if (typeof u !== "string" || !u) return reply.code(400).send({ error: "bad_request" });
@@ -743,7 +743,7 @@ app.get<{ Querystring: { url?: string } }>("/api/art", async (req, reply) => {
   }
   try {
     const upstream = await fetch(key, {
-      headers: { "user-agent": "Dapple/0.1", accept: "image/avif,image/webp,image/*,*/*" },
+      headers: { "user-agent": "Dapple Music/0.1", accept: "image/avif,image/webp,image/*,*/*" },
       redirect: "follow",
     });
     if (!upstream.ok) return reply.code(upstream.status).send({ error: "upstream_failed" });
@@ -769,7 +769,7 @@ app.get<{ Querystring: Record<string, string> }>("/api.php", async (req, reply) 
   try {
     const upstream = await fetch(target.toString(), {
       headers: {
-        "user-agent": "Dapple/0.1",
+        "user-agent": "Dapple Music/0.1",
         accept: "application/json",
         "x-forwarded-for": GEO_IP,
       },
@@ -1237,4 +1237,4 @@ if (existsSync(dist)) {
 }
 
 await app.listen({ port: PORT, host: "0.0.0.0" });
-console.log(`Dapple API on http://127.0.0.1:${PORT}`);
+console.log(`Dapple Music API on http://127.0.0.1:${PORT}`);

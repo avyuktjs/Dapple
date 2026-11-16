@@ -162,7 +162,7 @@ export default function LastfmConnect() {
             <div className="min-w-0">
               <p className="text-[12px] font-medium text-white">Waiting for Last.fm…</p>
               <p className="text-[10.5px] leading-relaxed text-mute">
-                Approve Dapple on the Last.fm tab — this page connects automatically.
+                Approve Dapple Music on the Last.fm tab — this page connects automatically.
               </p>
             </div>
           </div>

@@ -221,12 +221,12 @@ export default function SettingsPage() {
         </h2>
         <p className="text-[11.5px] leading-relaxed text-mute">
           Sources are managed in <span className="text-white/80">Plugins &amp; sources</span> above.
-          Dapple ships with its built-in music catalogue; SoundCloud and YouTube are available as
+          Dapple Music ships with its built-in music catalogue; SoundCloud and YouTube are available as
           opt-in streaming providers.
         </p>
         {health && (
           <p className="flex items-center gap-1.5 text-[11px] text-accent-2">
-            <Info size={12} /> API healthy · {health.app ?? "Dapple"}
+            <Info size={12} /> API healthy · {health.app ?? "Dapple Music"}
           </p>
         )}
       </section>
@@ -240,7 +240,7 @@ export default function SettingsPage() {
       </section>
 
       <p className="px-1 pb-4 text-[10.5px] leading-relaxed text-mute">
-        Dapple v{APP_VERSION} · plays from your configured sources. Third-party plugins are optional and subject to
+        Dapple Music v{APP_VERSION} · plays from your configured sources. Third-party plugins are optional and subject to
         their own terms; enable only providers you’re allowed to use.
       </p>
     </div>

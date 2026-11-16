@@ -1,5 +1,5 @@
 /**
- * Dapple changelog. Latest release first, grouped by date.
+ * Dapple Music changelog. Latest release first, grouped by date.
  * Each entry reflects what shipped in that body of work — nothing generic.
  */
 export interface ChangelogEntry {
@@ -50,10 +50,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-11-15",
     changes: [
       "Settings → Changelog page: all 1.0 / 0.9 / 0.8 changes available as clean versioned cards",
-      "Settings → Privacy Policy page: what Dapple stores (library, playlists, history, cache), what it doesn't (no ads, no third‑party ads, no voice/mic), GDPR/CCPA‑relevant wording",
+      "Settings → Privacy Policy page: what Dapple Music stores (library, playlists, history, cache), what it doesn't (no ads, no third‑party ads, no voice/mic), GDPR/CCPA‑relevant wording",
       "Settings → Footer links: Privacy policy / Terms & conditions / Changelog",
-      "Settings → Sources: never shows JioSaavn name; stays “Dapple catalogue”",
-      "Settings → API health status line: “API healthy · Dapple”",
+      "Settings → Sources: never shows JioSaavn name; stays “Dapple Music catalogue”",
+      "Settings → API health status line: “API healthy · Dapple Music”",
     ],
   },
   {
@@ -100,7 +100,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-11-12",
     changes: [
       "Search page rebuilt with explore tiles; debounce 700 ms; Enter clears loading state",
-      "Uncategorised placeholder art replaced by clean Dapple icon",
+      "Uncategorised placeholder art replaced by clean Dapple Music icon",
       "Play/Pause queue survives page refresh via localStorage (track, queue, position saved)",
     ],
   },

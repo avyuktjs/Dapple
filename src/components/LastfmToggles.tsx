@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-/** Toggles for what Dapple sends to Last.fm (per-device, stored in localStorage). */
+/** Toggles for what Dapple Music sends to Last.fm (per-device, stored in localStorage). */
 export default function LastfmToggles() {
   // Now-playing is OFF by default: Last.fm has no "clear now-playing" API,
   // so the status sticks on the profile until something replaces it.

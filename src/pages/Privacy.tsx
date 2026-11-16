@@ -35,7 +35,7 @@ export default function PrivacyAndLegalPage() {
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-white/35">Legal</p>
           <h1 className="mt-1 text-[26px] font-extrabold tracking-tight text-white">Privacy &amp; Terms</h1>
-          <p className="mt-1 text-[12.5px] text-mute">Effective {EFFECTIVE_DATE} · Dapple v{APP_VERSION}</p>
+          <p className="mt-1 text-[12.5px] text-mute">Effective {EFFECTIVE_DATE} · Dapple Music v{APP_VERSION}</p>
         </div>
       </header>
 
@@ -74,7 +74,7 @@ export default function PrivacyAndLegalPage() {
         {/* ──────────────  PRIVACY POLICY  ────────────── */}
         <Section id="privacy" title="Privacy policy">
           <p>
-            Dapple plays back audio from the sources you have enabled and stores your settings locally in your
+            Dapple Music plays back audio from the sources you have enabled and stores your settings locally in your
             browser (playlists, favourites, history, downloads, volume, sleep timer, crossfade preference). No
             personal listening profile is uploaded to a central service unless a Last.fm scrobble is explicitly
             triggered through your Last.fm configuration.
@@ -105,7 +105,7 @@ export default function PrivacyAndLegalPage() {
 
           <h3 className="mt-5 text-[13.5px] font-semibold text-white/85">Service workers &amp; caches</h3>
           <p>
-            Dapple registers a service worker to enable offline replay and fast artwork. The service worker caches
+            Dapple Music registers a service worker to enable offline replay and fast artwork. The service worker caches
             responses that would otherwise repeat — CDN artwork, playlists, track lists — per the configured cache
             policy. You can clear it any time by clearing your browser's site data, or by unregistering the service
             worker.
@@ -124,13 +124,13 @@ export default function PrivacyAndLegalPage() {
         {/* ──────────────  TERMS OF SERVICE  ────────────── */}
         <Section id="terms" title="Terms of service">
           <p>
-            By using Dapple you agree to these terms. Dapple is provided "as is" and "as available". We may change
+            By using Dapple Music you agree to these terms. Dapple Music is provided "as is" and "as available". We may change
             these terms at any time; material changes will be noted on this page with the new effective date.
           </p>
 
           <h3 className="mt-5 text-[13.5px] font-semibold text-white/85">Sources &amp; content</h3>
           <p>
-            Dapple streams audio from upstream catalogues (JioSaavn, and optionally Deezer / SoundCloud / YouTube /
+            Dapple Music streams audio from upstream catalogues (JioSaavn, and optionally Deezer / SoundCloud / YouTube /
             local directories) subject to each upstream's terms of use and your plan's regional and content rules.
             We make no guarantee that any particular track, album or artist is available at any time or in any
             region. If a source is disabled for any reason, playback stops — we do not guarantee replacements.
@@ -138,18 +138,18 @@ export default function PrivacyAndLegalPage() {
 
           <h3 className="mt-5 text-[13.5px] font-semibold text-white/85" id="acceptable-use">Acceptable use</h3>
           <ul className="list-disc space-y-1.5 pl-5">
-            <li>Do not distribute, re-host or re-upload Dapple's upstream catalogue audio to third parties.</li>
+            <li>Do not distribute, re-host or re-upload Dapple Music's upstream catalogue audio to third parties.</li>
             <li>Do not attempt to bypass rate limits, geo-restrictions, or per-stream API quotas of the upstream catalogue.</li>
-            <li>Do not use Dapple in ways that violate the law in your jurisdiction, including violations of copyright, public-performance or broadcasting rights.</li>
+            <li>Do not use Dapple Music in ways that violate the law in your jurisdiction, including violations of copyright, public-performance or broadcasting rights.</li>
             <li>Do not abuse shared server resources — the provided playback is intended for personal listening by you and people in your household.</li>
             <li>You are responsible for ensuring your listening time complies with any contractual obligations of your upstream catalogue account.</li>
           </ul>
 
           <h3 className="mt-5 text-[13.5px] font-semibold text-white/85" id="third-party">Third-party sources &amp; plugins</h3>
           <p>
-            Optional plugins (SoundCloud, YouTube, Deezer) are provided under their own terms of service. Dapple is
+            Optional plugins (SoundCloud, YouTube, Deezer) are provided under their own terms of service. Dapple Music is
             not your contracting party for those services; your use is directly with the third-party provider. If
-            those providers remove or gate content, Dapple's gratitude is not expected.
+            those providers remove or gate content, Dapple Music's gratitude is not expected.
           </p>
           <p>
             YouTube playback is proxied for technical reasons (same-origin streaming, seek, CORS). You are
@@ -158,14 +158,14 @@ export default function PrivacyAndLegalPage() {
 
           <h3 className="mt-5 text-[13.5px] font-semibold text-white/85">Disclaimers</h3>
           <ul className="list-disc space-y-1.5 pl-5">
-            <li>Dapple is not affiliated with JioSaavn, Deezer, SoundCloud, YouTube, Last.fm or Clerk. All trademarks belong to their respective owners.</li>
+            <li>Dapple Music is not affiliated with JioSaavn, Deezer, SoundCloud, YouTube, Last.fm or Clerk. All trademarks belong to their respective owners.</li>
             <li>We do not warrant uninterrupted availability, accuracy of metadata, or that any particular track will be absent from a “similar songs” radio that carries content from the upstream catalogue.</li>
             <li>No warranty of fitness for a particular purpose. If something breaks, your first resort should be a browser refresh; we try to keep the app usable during minor incidents but do not guarantee uptime.</li>
           </ul>
 
           <h3 className="mt-5 text-[13.5px] font-semibold text-white/85">Limitation of liability</h3>
           <p>
-            To the maximum extent permitted by law, Dapple and its contributors shall not be liable for any
+            To the maximum extent permitted by law, Dapple Music and its contributors shall not be liable for any
             indirect, incidental, special, consequential or punitive damages, or any loss of profits, lost
             royalties, lost data, or lost goodwill arising out of or relating to this service, even if a party
             advises of the possibility of such damage.
@@ -185,14 +185,14 @@ export default function PrivacyAndLegalPage() {
         </Section>
 
         <p className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-3 text-[11.5px] leading-relaxed text-white/50">
-          This is the legal text for Dapple as deployed at this instance. If you fork, self-host or modify this
+          This is the legal text for Dapple Music as deployed at this instance. If you fork, self-host or modify this
           code, the contributor who runs that instance is the responsible party and may add or remove relevant
           sections.
         </p>
       </div>
 
       <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[10.5px] text-mute/65">
-        <ScrollText size={12} /> Last updated {EFFECTIVE_DATE} · Dapple v{APP_VERSION}
+        <ScrollText size={12} /> Last updated {EFFECTIVE_DATE} · Dapple Music v{APP_VERSION}
       </p>
     </div>
   );

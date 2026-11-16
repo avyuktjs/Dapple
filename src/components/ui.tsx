@@ -131,11 +131,11 @@ export function Artwork({
       />
     );
   }
-  // No artwork (or every source failed) → Dapple's own icon, never a broken image.
+  // No artwork (or every source failed) → Dapple Music's own icon, never a broken image.
   // Liquid glass / glassmorphism look — pure CSS, minimal RAM.
   return (
     <div className={`${rounded} grid place-items-center overflow-hidden bg-white/[0.02] backdrop-blur-md border border-white/5 ${className}`}>
-      <img src="/icon.png" alt="Dapple" className="h-full w-full object-cover" />
+      <img src="/icon.png" alt="Dapple Music" className="h-full w-full object-cover" />
     </div>
   );
 }

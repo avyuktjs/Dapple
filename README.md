@@ -1,4 +1,4 @@
-# Dapple
+# Dapple Music
 
 Ad-free, self-hosted music streaming PWA — the feature set of a commercial
 "free music" site, built only on **licensed and user-owned** audio.
@@ -20,7 +20,7 @@ npm run build && npm start        # http://localhost:8787 (single process, serve
 `listenfree.in` is a Vite/React PWA that streams a commercial catalog through
 its own proxy workers (`backend.listenfree.in/api`, `backend2…`,
 `music-api.albatross0071.workers.dev`) with no license — the `/dmca` page is the
-tell. That pipeline is the one thing Dapple does not reproduce.
+tell. That pipeline is the one thing Dapple Music does not reproduce.
 
 Everything else — search, artist/album pages, queue, synced lyrics, offline
 downloads, installable PWA, party rooms — is reimplemented here on top of
@@ -39,7 +39,7 @@ Adding a source = one file in `server/` that returns the `Track`/`Collection`
 shapes from `shared/types.ts`, plus a `/api/stream/:id` branch. Jamendo, FMA,
 Jamendo, FMA and Internet Archive can be added through their licensed APIs.
 
-Autoplay (AutoQueue) works out of the box with Dapple catalogue data. Two optional
+Autoplay (AutoQueue) works out of the box with Dapple Music catalogue data. Two optional
 environment variables upgrade it: `LASTFM_API_KEY` (artist-level similarity —
 Last.fm `artist.getsimilar`; a free key from last.fm/api) and
 `SOUNDCLOUD_CLIENT_ID`. Nothing is written to the repo; pass them at launch:
@@ -105,8 +105,8 @@ advanced 2.9 s, search returned 9 sections, guest client followed the host
 
 ## Legal
 
-Dapple plays full-length Audius tracks, official SoundCloud streams, and your own
+Dapple Music plays full-length Audius tracks, official SoundCloud streams, and your own
 files, with lyrics from LRCLIB. It contains no scraping, decryption, proxy, or
 redistribution path for commercial streaming catalogues.
-# Dapple
-# Dapple
+# Dapple Music
+# Dapple Music

@@ -64,8 +64,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <div className="min-h-full">
       {CLERK_ENABLED ? <AuthTokenSync /> : null}
       <aside className="side-rail fixed inset-y-0 left-0 z-30 hidden w-[78px] flex-col items-center py-4 md:flex">
-        <button onClick={() => navigate("/")} className="group relative mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-2xl ring-1 ring-white/10 transition hover:ring-white/25" aria-label="Dapple home">
-          <img src="/icon.png" alt="Dapple" className="h-full w-full object-cover transition duration-300 group-hover:scale-110" />
+        <button onClick={() => navigate("/")} className="group relative mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-2xl ring-1 ring-white/10 transition hover:ring-white/25" aria-label="Dapple Music home">
+          <img src="/icon.png" alt="Dapple Music" className="h-full w-full object-cover transition duration-300 group-hover:scale-110" />
         </button>
         <nav className="my-auto flex flex-col items-center gap-2">
           {nav.map(({ to, label, icon: Icon }) => (
@@ -113,8 +113,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {/* top bar (mobile) */}
       <header className="glass sticky top-0 z-20 flex items-center justify-between px-4 py-3 md:hidden">
         <button onClick={() => navigate("/")} className="flex items-center gap-2">
-          <img src="/icon.png" alt="Dapple" className="h-7 w-7 rounded-md object-cover" />
-          <span className="text-[14px] font-semibold tracking-tight">Dapple</span>
+          <img src="/icon.png" alt="Dapple Music" className="h-7 w-7 rounded-md object-cover" />
+          <span className="text-[14px] font-semibold tracking-tight">Dapple Music</span>
         </button>
         <div className="flex items-center gap-3">
           <button onClick={() => navigate("/search")} className="text-mute" aria-label="Search">

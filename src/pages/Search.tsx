@@ -158,7 +158,7 @@ export default function SearchPage() {
   //   };
   // }, [q, results]);
   // Merge plugin tracks into the main tracks list so they appear at the top
-  // alongside Dapple catalogue results, not in a separate section.
+  // alongside Dapple Music catalogue results, not in a separate section.
   // DISABLED for now — plugins are "coming soon".
   const allTracks = useMemo(() => {
     if (!results) return [];
