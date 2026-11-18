@@ -685,7 +685,12 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
   }).catch(() => [] as { name: string; score: number }[]);
 
   const similar = await withTimeout(similarPromise, 4000, [] as { name: string; score: number }[]);
-  if (!similar.length) return [];
+  // Last.fm needs LASTFM_API_KEY and Deezer radio has nothing for niche acts —
+  // go straight to the catalog's collab graph instead of bailing out empty.
+  if (!similar.length) {
+    const aid = seedId.replace(/^jiosaavn:artist:/, "");
+    return jiosaavn.coArtists(aid, 10);
+  }
 
   const resolved = await Promise.all(
     similar.map(async ({ name: n }) => {
@@ -725,6 +730,20 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
     seen.add(c.id);
     out.push(c);
     if (out.length >= 10) break;
+  }
+  if (out.length < 6) {
+    // External similarity feeds (Last.fm / Deezer radio) run dry for niche acts
+    // like Seedhe Maut, Calm or Encore ABJ — top the shelf up from the
+    // catalog's own collab graph so artist profiles never render an empty
+    // "Fans also like" section.
+    const aid = seedId.replace(/^jiosaavn:artist:/, "");
+    const co = await jiosaavn.coArtists(aid, 12);
+    for (const c of co) {
+      if (out.length >= 10) break;
+      if (seen.has(c.id)) continue;
+      seen.add(c.id);
+      out.push(c);
+    }
   }
   return out;
 }

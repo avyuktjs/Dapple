@@ -420,6 +420,91 @@ export const jiosaavn = {
     return out;
   },
 
+  /**
+   * Catalog-internal "fans also like" pool: rank artists by how often they are
+   * credited on the same songs (primary / featured roles) across the seed's
+   * top songs. JioSaavn has no public "fans also like" for niche acts and the
+   * external similarity feeds (Deezer radio / Last.fm) run dry there — this
+   * keeps the shelf populated straight from the catalog we already stream.
+   */
+  coArtists: async (id: string, limit = 10): Promise<Collection[]> => {
+    const aid = String(id).trim();
+    if (!aid) return [];
+    const settled = await Promise.allSettled(
+      Array.from({ length: 4 }, (_, p) =>
+        fetchJson(
+          // The degraded no-param payload ships no artistMap; request the
+          // structured response so we get ids and images.
+          apiUrl("artist.getArtistMoreSong", { artistId: aid, page: p, ctx: "web6dot0", api_version: 4 }),
+        ),
+      ),
+    );
+    const seenSongs = new Set<string>();
+    const hits = new Map<string, { name: string; image: string; count: number }>();
+    for (const res of settled) {
+      if (res.status !== "fulfilled") continue;
+      for (const s of res.value?.topSongs?.songs ?? []) {
+        const songId = String(s?.id ?? "");
+        if (!songId || seenSongs.has(songId)) continue;
+        seenSongs.add(songId);
+        const named = new Map<string, { name: string; image: string }>();
+        // Raw payloads put artistMap on more_info; mapped shapes may carry it
+        // at top level. Inspect both.
+        for (const map of [
+          s?.more_info?.artistMap,
+          s?.artistMap,
+        ]) {
+          for (const role of ["primary_artists", "featured_artists"] as const) {
+            for (const a of map?.[role] ?? []) {
+              const key = a?.id != null ? String(a.id) : "";
+              if (!key || key === aid) continue;
+              named.set(key, {
+                name: String(a?.name ?? "").trim(),
+                image: a?.image != null ? String(a.image) : "",
+              });
+            }
+          }
+        }
+        for (const [key, info] of named) {
+          if (!info.name) continue;
+          const cur = hits.get(key) ?? { ...info, count: 0 };
+          cur.count += 1;
+          if (!cur.image && info.image) cur.image = info.image;
+          hits.set(key, cur);
+        }
+      }
+    }
+    // Ten unique co-credited artists is plenty for the shelf; we sort by
+    // co-credit volume first. A single shared song carries weak signal
+    // (e.g. ambient one-offs), so prefer repeat co-credits when enough
+    // candidates have them — but never leave the shelf short.
+    const ranked = [...hits.entries()].sort((a, b) => b[1].count - a[1].count);
+    const proven = ranked.filter(([, info]) => info.count >= 2);
+    const chosen = proven.length >= 6 ? proven : ranked;
+    const top = chosen.slice(0, Math.max(1, limit));
+    await Promise.allSettled(
+      top
+        .filter(([, info]) => !info.image)
+        .map(async ([key, info]) => {
+          try {
+            const d = await fetchJson(
+              apiUrl("artist.getArtistPageDetails", { artistId: key, ctx: "web6dot0", api_version: 4 }),
+            );
+            if (d?.image) info.image = String(d.image);
+          } catch {
+            // Artwork is optional; the UI has a fallback.
+          }
+        }),
+    );
+    return top.map(([key, info]) => ({
+        id: `jiosaavn:artist:${key}`,
+        source: "jiosaavn",
+        kind: "artist",
+        title: decode(info.name),
+        artwork: art(info.image),
+      }));
+  },
+
   chartTracks: async (language: string, limit = 18): Promise<Track[]> => {
     const lang = language.toLowerCase().trim();
     // `content.getBrowseModules` ignores the language param and returns the same
@@ -510,26 +595,10 @@ export const jiosaavn = {
         fetchJson(apiUrl("artist.getArtistPageDetails", { artistId: aid })),
         Promise.allSettled([0, 1, 2, 3].map((p) => fetchJson(apiUrl("artist.getArtistMoreSong", { artistId: aid, page: p })))),
       ]);
-      // Album pages: some edges serve empty shells for a given web/api_version combo —
-      // cascade until one actually returns rows (rows carry `id`, artistMap may live in more_info).
-      let albumPageRes: PromiseSettledResult<any>[] = [];
-      for (const { ctx, api_version } of [
-        { ctx: "web6dot0", api_version: 4 },
-        { ctx: "web6dot0", api_version: 5 },
-        { ctx: "web22dot0", api_version: 4 },
-      ]) {
-        const settled = await Promise.allSettled(
-          [0, 1, 2, 3, 4, 5].map((p) =>
-            fetchJson(apiUrl("artist.getArtistMoreAlbum", { artistId: aid, page: p, ctx, api_version })),
-          ),
-        );
-        const n = settled.reduce(
-          (acc, r) => acc + (r.status === "fulfilled" ? (r.value?.topAlbums?.albums?.length ?? 0) : 0),
-          0,
-        );
-        albumPageRes = settled;
-        if (n > 0) break;
-      }
+      // `artist.getArtistPageDetails` already returns the releases JioSaavn treats
+      // as the artist's catalogue (albums he/she is featured on). Trust it. The
+      // `getArtistMoreAlbum` cascade and the name-search fallback used to be here and
+      // flooded the list with ambient / unrelated compilations — gone.
       const data = detail.status === "fulfilled" ? detail.value : {};
       const pageRes = pages.status === "fulfilled" ? pages.value : [];
       const seenSongs = new Set<string>();
@@ -546,10 +615,6 @@ export const jiosaavn = {
       }
       if (!songs.length) for (const s of data?.topSongs?.songs ?? []) songs.push(s);
 
-      const albums: Collection[] = [];
-      const appearsOn: Collection[] = [];
-      const byAlbumId = new Set<string>();
-      const byAppearsId = new Set<string>();
       const toAlbumCollection = (a: any): Collection | null => {
         const key = a?.albumid ?? a?.id;
         if (!key) return null;
@@ -563,47 +628,24 @@ export const jiosaavn = {
           trackCount: Number(a.more_info?.song_count ?? a.song_count ?? a.numSongs) || undefined,
         };
       };
-      const pushAlbum = (a: any, trustSource = false) => {
-        const key = a?.albumid ?? a?.id;
-        if (!key) return;
-        const primaries = (a.more_info?.artistMap?.primary_artists ?? []).map((x: any) => String(x?.id ?? ""));
-        const allArtists = [
-          ...(a.more_info?.artistMap?.primary_artists ?? []),
-          ...(a.more_info?.artistMap?.featured_artists ?? []),
-          ...(a.more_info?.artistMap?.artists ?? []),
-        ].map((x: any) => String(x?.id ?? "")).filter(Boolean);
-      const hashIds = Array.isArray(a?.artistHash?.music)
-        ? a.artistHash.music.map((e: any) => String(e?.[1] ?? ""))
-        : [];
-      const hashLead = hashIds[0] === aid;
-      // Degraded edges ship no artistMap; fall back to the contribution hash for credits.
-      const mapEmpty = allArtists.length === 0 && primaries.length === 0;
-      const appears = mapEmpty ? hashIds.includes(aid) : allArtists.includes(aid);
-      const isLead = primaries.length ? primaries.includes(aid) : (hashLead || (!mapEmpty && trustSource && appears));
-        if (isLead) {
-          if (byAlbumId.has(key)) return;
-          byAlbumId.add(key);
-          const col = toAlbumCollection(a);
-          if (col) albums.push(col);
-          return;
+      // Trust the official artist page — its topAlbums list is the discography the
+      // artist signed / led, not every album in which they were credited.
+      const albums: Collection[] = [];
+      const seen = new Set<string>();
+      for (const a of data?.topAlbums?.albums ?? []) {
+        const col = toAlbumCollection(a);
+        if (col && !seen.has(col.id)) {
+          seen.add(col.id);
+          albums.push(col);
         }
-        // Featuring / appears-on: include when artist appears in credits
-        if (appears && !byAlbumId.has(key) && !byAppearsId.has(key)) {
-          byAppearsId.add(key);
-          const col = toAlbumCollection(a);
-          if (col) appearsOn.push(col);
-        }
-      };
-      for (const a of data?.topAlbums?.albums ?? []) pushAlbum(a);
-      for (const ap of albumPageRes) {
-        if (ap.status !== "fulfilled") continue;
-        for (const a of ap.value?.topAlbums?.albums ?? []) pushAlbum(a, true);
       }
 
-      // Degraded upstream (datacenter edges often serve empty album pages):
-      // rebuild/extend the discography from the album search endpoint, keeping only the
-      // releases where the seed artist is a credited primary artist.
-      if (decode(data?.name ?? "").trim()) {
+      // Fallback: some datacenter edges serve empty album/list details for the
+      // artist. Only then do we query the album search endpoint — and we require
+      // an exact-name primary artist (normalized), never a substring match, so long
+      // titles like "Calm Rain" / "Calm Savanna" / "Con Calma" with unrelated artists
+      // don't bleed in.
+      if ((data?.topAlbums?.albums?.length ?? 0) === 0 && decode(data?.name ?? "").trim()) {
         const seedName = decode(data?.name).trim();
         const normName = (s: string) =>
           String(s ?? "")
@@ -612,7 +654,7 @@ export const jiosaavn = {
             .replace(/\s+/g, " ")
             .trim();
         const seedNorm = normName(seedName);
-        const seen = new Set(byAlbumId);
+        const seenFallback = new Set<string>();
         const searchPages = await Promise.allSettled(
           [1, 2, 3].map((page) =>
             fetchJson(apiUrl("search.getAlbumResults", { q: seedName, page, cc: "in", _d: 1 })),
@@ -626,14 +668,12 @@ export const jiosaavn = {
               .split(",")
               .map((x: string) => normName(x))
               .filter(Boolean);
-            const lead = primaries.some(
-              (p: string) => p === seedNorm || p.includes(seedNorm) || seedNorm.includes(p),
-            );
+            // Exact-match only — generic names like "Calm" match everything otherwise.
+            const lead = primaries.includes(seedNorm);
             if (!lead) continue;
             const key = String(a?.albumid ?? a?.id ?? "");
-            if (!key || seen.has(key)) continue;
-            seen.add(key);
-            byAlbumId.add(key);
+            if (!key || seenFallback.has(key)) continue;
+            seenFallback.add(key);
             const col = toAlbumCollection({ ...a, albumid: key });
             if (col) albums.push(col);
           }
@@ -654,7 +694,6 @@ export const jiosaavn = {
       full.sort(byYearDesc);
       eps.sort(byYearDesc);
       singles.sort(byYearDesc);
-      appearsOn.sort(byYearDesc);
 
       const topTracks = songs.map(toTrack);
       const thisIs = topTracks.slice(0, 12);
@@ -670,7 +709,7 @@ export const jiosaavn = {
         albums: full,
         eps,
         singles,
-        appearsOn: appearsOn.slice(0, 24),
+        appearsOn: [] as Collection[],
         thisIs,
         meta: {
           followers: Number(data?.follower_count) || undefined,
