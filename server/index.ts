@@ -335,40 +335,64 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
     return score;
   };
 
-  /* Step 1 — pool all candidates, dedupe by id/title
-     Step 2 — rank by scoreOf (stable sort)
-     Step 3 — cap per primary artist, refill leftovers */
-  const seen = new Set<string>();
-  const pool = [...catalogTracks, ...artistTracks, ...similarArtistTracks, ...collabTracks, ...albumTracks, ...fallbackTracks]
-    .filter((t) => {
-      if (seen.has(t.id)) return false;
+  const dedupeByKey = (list: Track[]): Track[] => {
+    const seen = new Set<string>();
+    const out: Track[] = [];
+    for (const t of list) {
+      if (seen.has(t.id)) continue;
       seen.add(t.id);
       const k = normTitle(t.title);
-      if (k && seen.has(`title:${k}`)) return false;
-      if (k) seen.add(`title:${k}`);
-      return true;
-    });
+      if (k && seen.has(`t:${k}`)) continue;
+      if (k) seen.add(`t:${k}`);
+      out.push(t);
+    }
+    return out;
+  };
 
-  const ranked = pool.slice().sort((a, b) => scoreOf(b) - scoreOf(a));
+  /* Prefer genuine similarity pool counts first; the generic 'viral' fallback
+     is used only to round the queue out, never to dominate it. */
+  const niche = dedupeByKey([...catalogTracks, ...artistTracks, ...similarArtistTracks, ...collabTracks, ...albumTracks]);
+  const filler = dedupeByKey(fallbackTracks);
+  const nicheRanked = niche.slice().sort((a, b) => scoreOf(b) - scoreOf(a));
+  const fillerRanked = filler.slice().sort((a, b) => scoreOf(b) - scoreOf(a));
+  const ranked = nicheRanked.length >= 24
+    ? nicheRanked
+    : [...nicheRanked, ...fillerRanked.slice(0, 24 - nicheRanked.length)];
 
-  const DIVERSITY_CAP = 4;
+  const ARTIST_CAP = 2;   // cap per primary artist in the final 24 — diversity beats popularity
+  const ALBUM_CAP = 1;    // cap per album (any album), except the seed's own
+  const SEED_ALBUM_CAP = 3;
+  const seedAlbumId = album ? `jiosaavn:album:${album}` : null;
   const counts = new Map<string, number>();
+  const albumCounts = new Map<string, number>();
   const diversified: Track[] = [];
   for (const t of ranked) {
     if (diversified.length >= 24) break;
-    const key = primaryNames(t)[0] ?? "";
-    const c = counts.get(key) ?? 0;
-    if (c >= DIVERSITY_CAP) continue;
+    const keyA = primaryNames(t)[0] ?? "";
+    const keyB = t.collectionId ?? "";
+    const capB = keyB && keyB === seedAlbumId ? SEED_ALBUM_CAP : ALBUM_CAP;
+    if ((counts.get(keyA) ?? 0) >= ARTIST_CAP) continue;
+    if (keyB && (albumCounts.get(keyB) ?? 0) >= capB) continue;
     diversified.push(t);
-    counts.set(key, c + 1);
+    counts.set(keyA, (counts.get(keyA) ?? 0) + 1);
+    if (keyB) albumCounts.set(keyB, (albumCounts.get(keyB) ?? 0) + 1);
   }
+  /* Relax pass: if we still need tracks, open artist cap to 3, then let more of the seed's own album in */
   if (diversified.length < 24) {
     const kept = new Set(diversified.map((t) => t.id));
+    const counts2 = new Map(counts);
+    const albumCounts2 = new Map(albumCounts);
     for (const t of ranked) {
       if (diversified.length >= 24) break;
       if (kept.has(t.id)) continue;
+      const keyA = primaryNames(t)[0] ?? "";
+      const keyB = t.collectionId ?? "";
+      if ((counts2.get(keyA) ?? 0) >= 3) continue;
+      if (keyB && (albumCounts2.get(keyB) ?? 0) >= (keyB === seedAlbumId ? SEED_ALBUM_CAP + 2 : ALBUM_CAP + 1)) continue;
       kept.add(t.id);
       diversified.push(t);
+      counts2.set(keyA, (counts2.get(keyA) ?? 0) + 1);
+      if (keyB) albumCounts2.set(keyB, (albumCounts2.get(keyB) ?? 0) + 1);
     }
   }
   const result = { tracks: diversified };

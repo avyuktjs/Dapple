@@ -116,7 +116,7 @@ const dedupePool = (
 /** How many autoplay picks get appended to the queue (and shown in Up Next) in one go. */
 const AUTOPLAY_BATCH = 12;
 /** At most this many picks per primary artist in a batch — the rest must be other voices. */
-const AUTOPLAY_MAX_PER_ARTIST = 4;
+const AUTOPLAY_MAX_PER_ARTIST = 2;
 
 /** First artist (lowercased) — the unit the per-artist cap is applied to. */
 const primaryArtistKey = (t: Track) => (t.artist ?? "").split(",")[0].trim().toLowerCase();
