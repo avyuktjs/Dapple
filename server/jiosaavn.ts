@@ -164,6 +164,7 @@ export function toTrack(s: JioSong): Track {
     artwork: art(s.image),
     duration: rawDuration(s),
     playable: Boolean(rawEncrypted(s)),
+    playCount: (() => { const n = Number(s.play_count ?? s["play_count"]); return Number.isFinite(n) && n > 0 ? n : undefined; })(),
     language: typeof s.language === "string" && s.language ? s.language.toLowerCase() : undefined,
     explicit: String((s as any).explicit_content ?? "") === "1",
     streamUrl: directMediaUrl(s),

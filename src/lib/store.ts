@@ -996,17 +996,16 @@ if (typeof window !== "undefined") {
 
   // Persist the player state on change (debounced) so a refresh or a cold boot
   // picks up exactly where this device left off.
-  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+  // Persist player state on a 2s throttle (the ticker writes every 250ms, so
+  // a trailing-edge debounce starves forever and a hard refresh loses the
+  // session). Pausing also flushes via the store's `playing: false` set.
+  let lastPersistAt = 0;
   usePlayer.subscribe((s) => {
-    if (persistTimer) clearTimeout(persistTimer);
-    persistTimer = setTimeout(() => {
-      if (!s.current) {
-        LS.set("playerState", null);
-        return;
-      }
-      const position = audio()?.currentTime || s.position || 0;
-      LS.set("playerState", { current: s.current, queue: s.queue, index: s.index, autoplayFrom: s.autoplayFrom, position });
-    }, 350);
+    const now = Date.now();
+    if (now - lastPersistAt < 2_000) return;
+    lastPersistAt = now;
+    const position = audio()?.currentTime || s.position || 0;
+    LS.set("playerState", s.current ? { current: s.current, queue: s.queue, index: s.index, autoplayFrom: s.autoplayFrom, position } : null);
   });
 
   if ("mediaSession" in navigator) {

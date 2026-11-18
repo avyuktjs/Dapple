@@ -332,6 +332,7 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
       )
         score += 25;
     } else if (!lang) score += 10;
+    if (t.playCount && t.playCount > 0) score += Math.min(15, Math.floor(Math.log10(t.playCount) * 2));
     return score;
   };
 

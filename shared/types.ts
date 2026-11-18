@@ -75,6 +75,8 @@ export interface Track {
   language?: string;
   /** Track carries an explicit/mature flag upstream. */
   explicit?: boolean;
+  /** Upstream play count, when known — a popularity signal for autoplay ranking. */
+  playCount?: number;
   /**
    * Direct upstream media URL, when the catalog response already carried it.
    * Playing this skips our `/api/stream` redirect hop entirely.
