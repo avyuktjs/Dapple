@@ -956,11 +956,13 @@ if (typeof window !== "undefined") {
   const saved = LS.get<PersistedPlayerState | null>("playerState", null);
   if (saved && saved.current) {
     const a = audio();
-    const queue = Array.isArray(saved.queue) && saved.queue.length ? saved.queue : [saved.current];
-    let index = Math.max(0, Math.min(saved.index ?? 0, queue.length - 1));
-    // Keep current/index in sync: prefer the exact track that was playing.
-    const byId = queue.findIndex((t) => t && t.id === saved.current.id);
-    if (byId >= 0) index = byId;
+    const persistedQueue = Array.isArray(saved.queue) && saved.queue.length ? saved.queue : [];
+    // Never show a track the user didn't pause on: only reuse the queue when
+    // it actually contains the exact track being restored. Otherwise fall back
+    // to the saved track alone rather than a neighbouring index in the queue.
+    const byId = persistedQueue.findIndex((t) => t && t.id === saved.current.id);
+    const queue = byId >= 0 ? persistedQueue : [saved.current];
+    const index = byId >= 0 ? byId : 0;
     const current = queue[index] ?? saved.current;
     const position = typeof saved.position === "number" && saved.position > 0 ? saved.position : 0;
 
