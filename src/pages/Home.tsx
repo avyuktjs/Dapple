@@ -95,6 +95,23 @@ export default function HomePage() {
       ? data.sections[dayIndex % data.sections.length]
       : undefined;
   const heroTrack = hero?.tracks[0];
+  /* Honest sub-line: actual top artists in the hero charts right now —
+     not invented marketing prose. Built from the first 6 hero tracks. */
+  const heroArtists = useMemo(() => {
+    if (!hero?.tracks) return "";
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const t of hero.tracks.slice(0, 8)) {
+      const first = (t.artist ?? "").split(",")[0].trim();
+      const key = first.toLowerCase();
+      if (first && !seen.has(key)) {
+        seen.add(key);
+        names.push(first);
+      }
+      if (names.length >= 4) break;
+    }
+    return names.join("  ·  ");
+  }, [hero]);
 
   const recentTracks = useMemo(
     () => Array.from(new Map(history.map((h) => [h.track.id, h.track])).values()).slice(0, 12),
@@ -164,9 +181,9 @@ export default function HomePage() {
         <div className="relative z-10 flex flex-col justify-between gap-8 p-7 md:flex-row md:items-end md:p-10">
           {/* Left: headline */}
           <div className="max-w-xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/6 px-3 py-1 text-[11px] font-semibold uppercase tracking-widest text-white/60 backdrop-blur-sm">
-              <Sparkles size={10} />
-              Featured today
+            <span className="inline-flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.28em] text-white/45 backdrop-blur-sm">
+              <span aria-hidden className="h-1 w-1 rounded-full bg-accent shadow-[0_0_8px_rgba(127,150,238,0.9)]" />
+              Top charts
             </span>
             <h1
               className="mt-3 font-bold leading-none tracking-tight text-white"
@@ -174,9 +191,11 @@ export default function HomePage() {
             >
               {hero?.title ?? "Your daily mix"}
             </h1>
-            <p className="mt-3 max-w-md text-[13px] leading-relaxed text-white/80">
-              Fresh picks, favourite voices, and music for every mood — curated just for you.
-            </p>
+            {heroArtists && (
+              <p className="mt-3 max-w-md text-[12.5px] leading-relaxed text-white/55">
+                {heroArtists}
+              </p>
+            )}
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <button
                 onClick={() => hero && playCollection(hero.tracks, 0)}
