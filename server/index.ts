@@ -323,7 +323,7 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
     else if (prim.some((n) => collabNameSet.has(n))) score += 60;
     else if (all.some((n) => seedNameSet.has(n))) score += 35;
     else if (all.some((n) => collabNameSet.has(n))) score += 35;
-    if (album && t.collectionId === `jiosaavn:album:${album}`) score += 65;
+    if (album && t.collectionId === `jiosaavn:album:${album}`) score += 10;   // same album shouldn't dominate
     if (t.language) {
       if (lang && t.language === lang) score += 40;
       else if (
@@ -362,7 +362,7 @@ app.get<{ Querystring: { title?: string; artist?: string; artistId?: string; art
 
   const ARTIST_CAP = 2;   // cap per primary artist in the final 24 — diversity beats popularity
   const ALBUM_CAP = 1;    // cap per album (any album), except the seed's own
-  const SEED_ALBUM_CAP = 3;
+  const SEED_ALBUM_CAP = 1; // never feed consecutive waves from the seed album
   const seedAlbumId = album ? `jiosaavn:album:${album}` : null;
   const counts = new Map<string, number>();
   const albumCounts = new Map<string, number>();

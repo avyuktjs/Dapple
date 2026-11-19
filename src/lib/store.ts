@@ -699,6 +699,7 @@ export const usePlayer = create<State>((set, get) => {
           const outIds = new Set<string>();
           const outTitles: string[] = [];
           const artistCount = new Map<string, number>();
+          const albumCount = new Map<string, number>();
           const eligible = dedupePool(tracks, ex);
           // Seed the anti-repetition clock with the track that is CURRENTLY playing
           // (the last explicit queue track) — otherwise an artist-heavy seed opens
@@ -711,6 +712,8 @@ export const usePlayer = create<State>((set, get) => {
               const key = primaryArtistKey(candidate);
               const count = artistCount.get(key) ?? 0;
               if (count >= AUTOPLAY_MAX_PER_ARTIST) continue;
+              const albKey = candidate.collectionId ?? "";
+              if (albKey && (albumCount.get(albKey) ?? 0) >= 1) continue;
               const n = normTitle(candidate.title);
               if (n && excludedByTitle(outTitles, n)) continue;
               // Pass 1+2: never the same primary artist as the previous pick when
@@ -719,6 +722,7 @@ export const usePlayer = create<State>((set, get) => {
               out.push(candidate);
               outIds.add(candidate.id);
               artistCount.set(key, count + 1);
+              if (albKey) albumCount.set(albKey, (albumCount.get(albKey) ?? 0) + 1);
               if (n) outTitles.push(n);
               lastKey = key;
             }
