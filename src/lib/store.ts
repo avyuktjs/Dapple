@@ -661,9 +661,30 @@ export const usePlayer = create<State>((set, get) => {
         // them so the playlist/album you started plays fully first, the picks
         // show up in Up Next, and prev/skip still work across the boundary.
         set({ loading: true });
+        /* Wave-stability: seed each refill with BOTH (a) the last EXPLICIT
+           track the user queued (a stable taste anchor, unaffected by the
+           widening session) and (b) the currently playing track. Tracks in
+           BOTH pools are consensus candidates — play those first. This stops
+           waves 2+ from drifting into random moods. */
         let tracks: Track[] = [];
         try {
-          tracks = await relatedTracks(current);
+          const anchorTrack =
+            s.autoplayFrom && s.autoplayFrom > 0 && s.queue.length > s.autoplayFrom - 1
+              ? s.queue[s.autoplayFrom - 1]
+              : null;
+          const [listAnchor, listCurrent] = await Promise.all([
+            anchorTrack && anchorTrack.id !== current.id
+              ? relatedTracks(anchorTrack).catch(() => [] as Track[])
+              : Promise.resolve([] as Track[]),
+            relatedTracks(current).catch(() => [] as Track[]),
+          ]);
+          const idsAnchor = new Set(listAnchor.map((t) => t.id));
+          const idsCurrent = new Set(listCurrent.map((t) => t.id));
+          tracks = [
+            ...listAnchor.filter((t) => idsCurrent.has(t.id)),   // consensus
+            ...listAnchor.filter((t) => !idsCurrent.has(t.id)),  // anchor-only
+            ...listCurrent.filter((t) => !idsAnchor.has(t.id)),  // current-only
+          ];
         } catch {
           tracks = [];
         }
