@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useClerk, useUser } from "@clerk/react";
-import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield, Music2, ScrollText, ChevronRight } from "lucide-react";
+import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield, Music2, ScrollText, ChevronRight, RefreshCw, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
@@ -89,8 +89,24 @@ export default function SettingsPage() {
   const { crossfade, crossfadeSeconds, setCrossfade, setCrossfadeSeconds, autoplay, setAutoplay, downloaded, setRate, setSleep } = usePlayer();
   const [health, setHealth] = useState<{ ok: boolean; app?: string; musicDir: string; sources: string[] } | null>(null);
   const [usage, setUsage] = useState<string>("—");
+  const [update, setUpdate] = useState<{ checking: boolean; available: boolean; version?: string }>({ checking: false, available: false });
+
+  const checkForUpdate = useCallback(async () => {
+    setUpdate((s) => ({ ...s, checking: true }));
+    try {
+      const res = await api.version();
+      const latest = (res.version ?? "").trim();
+      if (!latest) throw new Error("version missing");
+      const isLatest = latest === APP_VERSION;
+      setUpdate({ checking: false, available: !isLatest, version: latest });
+    } catch {
+      // Offline / API hiccup — don't nag the user.
+      setUpdate({ checking: false, available: false });
+    }
+  }, []);
 
   useEffect(() => {
+    void checkForUpdate();
     api.health().then(setHealth).catch(() => setHealth(null));
     if (navigator.storage?.estimate) {
       void navigator.storage.estimate().then((e) => {
@@ -192,6 +208,36 @@ export default function SettingsPage() {
             <span className="text-mute">{v}</span>
           </div>
         ))}
+      </section>
+
+      {/* ── App updates (the APK is a WebView shell over the live site) ── */}
+      <section className="setting-card space-y-3 p-4">
+        <h2 className="flex items-center gap-2 text-[12.5px] font-semibold">
+          <RefreshCw size={14} className="text-accent" /> App updates
+        </h2>
+        <div className="flex items-center justify-between text-[12px]">
+          <span className="text-mute">Current version</span>
+          <span className="font-mono text-[12px] text-white/80">v{APP_VERSION}</span>
+        </div>
+        {update.checking ? (
+          <p className="flex items-center gap-1.5 text-[11px] text-mute">
+            <Loader2 size={12} className="animate-spin" /> Checking for updates…
+          </p>
+        ) : update.available ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2.5">
+            <p className="text-[11.5px] text-white/80">
+              Dapple Music <span className="font-mono text-white">v{update.version}</span> is available. Reload to get the latest.
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[11.5px] font-semibold text-ink transition hover:bg-accent-2"
+            >
+              <RefreshCw size={12} /> Reload to latest
+            </button>
+          </div>
+        ) : (
+          <p className="text-[11.5px] text-mute">You’re on the latest version.</p>
+        )}
       </section>
 
       {/* ── Changelog ── */}

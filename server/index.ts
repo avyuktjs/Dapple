@@ -17,6 +17,9 @@ import { getClerkUserId } from "./clerk.ts";
 const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
 
+/** Shipped app version — bump alongside android/app/build.gradle versionName. */
+const APP_VERSION = "1.3";
+
 await app.register(fastifyWebsocket);
 await app.register(fastifyCompress, {
   global: true,
@@ -412,9 +415,14 @@ async function resolveTrack(id: string): Promise<Track> {
 app.get("/api/health", async () => ({
   ok: true,
   app: "Dapple Music",
+  version: APP_VERSION,
   musicDir: "",
   sources: ["dapple"],
   upstream: "dapple",
+}));
+
+app.get<{ Reply: { version: string } }>("/api/version", async () => ({
+  version: APP_VERSION,
 }));
 
 /*** ---------- Last.fm scrobbling ---------- ***/
@@ -490,6 +498,61 @@ app.post("/api/lastfm/logout", async (req) => {
   const { clearSession } = await import("./lastfm-scrobble.ts");
   clearSession(userId);
   return { ok: true };
+});
+
+/*** ---------- Discord Rich Presence ---------- ***/
+
+app.get("/api/discord/status", async () => {
+  const { discordRpcStatus } = await import("./discord-rpc.ts");
+  return discordRpcStatus();
+});
+
+app.post<{
+  Body: {
+    track?: { title?: string; artist?: string; album?: string | null; artwork?: string | null; duration?: number } | null;
+    position?: number;
+    duration?: number;
+    playing?: boolean;
+  };
+}>("/api/discord/presence", async (req) => {
+  const { discordRpcEnabled, updateDiscordPresence, clearPresence } = await import("./discord-rpc.ts");
+  if (!discordRpcEnabled()) return { ok: false, enabled: false };
+
+  const body = req.body ?? {};
+  const track = body.track;
+  if (!track || !body.playing) {
+    if (track && !body.playing) {
+      updateDiscordPresence({
+        track: {
+          title: String(track.title ?? ""),
+          artist: String(track.artist ?? ""),
+          album: track.album ?? null,
+          artwork: track.artwork ?? null,
+          duration: Number(track.duration ?? 0),
+        },
+        position: Number(body.position ?? 0),
+        duration: Number(body.duration ?? track.duration ?? 0),
+        playing: false,
+      });
+      return { ok: true, enabled: true };
+    }
+    clearPresence();
+    return { ok: true, enabled: true };
+  }
+
+  updateDiscordPresence({
+    track: {
+      title: String(track.title ?? ""),
+      artist: String(track.artist ?? ""),
+      album: track.album ?? null,
+      artwork: track.artwork ?? null,
+      duration: Number(track.duration ?? 0),
+    },
+    position: Number(body.position ?? 0),
+    duration: Number(body.duration ?? track.duration ?? 0),
+    playing: true,
+  });
+  return { ok: true, enabled: true };
 });
 
 app.get("/api/home", async () => {
@@ -1279,6 +1342,10 @@ if (existsSync(dist)) {
     return reply.sendFile("index.html");
   });
 }
+
+await import("./discord-rpc.ts")
+  .then((m) => m.initDiscordRpc())
+  .catch(() => {});
 
 await app.listen({ port: PORT, host: "0.0.0.0" });
 console.log(`Dapple Music API on http://127.0.0.1:${PORT}`);

@@ -122,4 +122,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 /** Current app version displayed in the UI footer. */
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.3";

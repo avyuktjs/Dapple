@@ -95,7 +95,8 @@ export const api = {
     ),
 
   rescanLocal: () => json<{ count: number }>("/api/local/rescan", { method: "POST" }),
-  health: () => json<{ ok: boolean; app?: string; musicDir: string; sources: string[]; upstream?: string }>("/api/health"),
+  health: () => json<{ ok: boolean; app?: string; version?: string; musicDir: string; sources: string[]; upstream?: string }>("/api/health"),
+  version: () => json<{ version: string }>("/api/version"),
   soundcloudSearch: (q: string) =>
     json<{ tracks: Track[] }>(`/api/soundcloud/search?q=${encodeURIComponent(q)}`),
   youtubeSearch: (q: string) =>
