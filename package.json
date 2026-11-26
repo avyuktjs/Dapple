@@ -6,7 +6,7 @@
   "description": "Ad-free, self-hosted music streaming PWA. Legal sources only: Audius, local library.",
   "scripts": {
     "dev": "concurrently -k -n api,web -c magenta,cyan \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "NODE_OPTIONS=--openssl-legacy-provider node --watch server/index.ts",
+    "dev:api": "NODE_OPTIONS=--openssl-legacy-provider node --env-file-if-exists=.env --watch server/index.ts",
     "dev:web": "vite",
     "build": "vite build",
     "start": "NODE_ENV=production NODE_OPTIONS=--openssl-legacy-provider node --env-file=.env server/index.ts",

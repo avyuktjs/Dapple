@@ -301,6 +301,44 @@ function relatedTracks(track: Track): Promise<Track[]> {
 let scrobbleSentFor: string | null = null;
 let songStartTs = 0; // epoch seconds when the current song started
 
+let discordPresenceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastDiscordPresence = "";
+function pushDiscordPresence(state: {
+  track: Track | null;
+  position: number;
+  duration: number;
+  playing: boolean;
+}) {
+  if (typeof window === "undefined") return;
+  if (discordPresenceTimer) clearTimeout(discordPresenceTimer);
+  discordPresenceTimer = setTimeout(() => {
+    discordPresenceTimer = null;
+    const payload = state.track
+      ? {
+          track: {
+            title: state.track.title,
+            artist: state.track.artist,
+            album: state.track.album ?? null,
+            artwork: state.track.artwork ?? null,
+            duration: state.track.duration ?? 0,
+          },
+          position: Math.floor(state.position || 0),
+          duration: Math.floor(state.duration || state.track.duration || 0),
+          playing: state.playing,
+        }
+      : { playing: false };
+    const json = JSON.stringify(payload);
+    if (json === lastDiscordPresence) return;
+    lastDiscordPresence = json;
+    void fetch("/api/discord/presence", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: json,
+      keepalive: true,
+    }).catch(() => {});
+  }, 1200);
+}
+
 /** Whether the user wants the now-playing banner sent to Last.fm (like Spotify). Default ON. */
 const lfNowPlayingPref = () => {
   try {
@@ -420,6 +458,8 @@ export const usePlayer = create<State>((set, get) => {
       a.volume = effectiveVolume();
       set({ playing: true, loading: false });
       startTicker(tickerCb);
+      document.title = `${track.title} — ${track.artist} • Dapple Music`;
+      pushDiscordPresence({ track, position: a.currentTime, duration: a.duration || track.duration || 0, playing: true });
       // Last.fm: announce the current track (spotify-style banner). It stays
       // until the next track starts or it ages out — Last.fm has no clear API.
       if (lfNowPlayingPref()) {
@@ -437,7 +477,11 @@ export const usePlayer = create<State>((set, get) => {
         .then((lyrics) => set({ lyrics, lyricsLoading: false }))
         .catch(() => set({ lyrics: null, lyricsLoading: false }));
       if ("mediaSession" in navigator) setMediaSession(track);
-      if (!autoplay) a.pause();
+      if (!autoplay) {
+        a.pause();
+        set({ playing: false });
+        pushDiscordPresence({ track, position: a.currentTime, duration: a.duration || track.duration || 0, playing: false });
+      }
     } catch (err) {
       // A newer load owns the player now; this rejection is just the old src
       // being swapped out.
@@ -527,6 +571,8 @@ export const usePlayer = create<State>((set, get) => {
             fadeTo(effectiveVolume());
             set({ playing: true, loading: false });
             startTicker(tickerCb);
+            document.title = `${current.title} — ${current.artist} • Dapple Music`;
+            pushDiscordPresence({ track: current, position: a.currentTime, duration: a.duration || current.duration || 0, playing: true });
           })
           .catch(() => {
             // The element may be sitting in a failed state (expired CDN URL,
@@ -536,6 +582,8 @@ export const usePlayer = create<State>((set, get) => {
       } else {
         a.pause();
         set({ playing: false });
+        document.title = "Dapple Music";
+        pushDiscordPresence({ track: current, position: a.currentTime, duration: a.duration || current.duration || 0, playing: false });
       }
     },
 
@@ -569,6 +617,9 @@ export const usePlayer = create<State>((set, get) => {
           // and it keeps calling next() forever.
           stopTicker();
           set({ playing: false });
+          document.title = "Dapple Music";
+          const current = get().current;
+          pushDiscordPresence({ track: current, position: a.currentTime, duration: a.duration || current?.duration || 0, playing: false });
           return;
         }
       }
@@ -595,6 +646,8 @@ export const usePlayer = create<State>((set, get) => {
       const a = audio();
       a.currentTime = Math.max(0, Math.min(seconds, a.duration || 0));
       set({ position: a.currentTime });
+      const current = get().current;
+      if (current) pushDiscordPresence({ track: current, position: a.currentTime, duration: a.duration || current.duration || 0, playing: !a.paused });
     },
 
     setVolume: (v) => {
@@ -744,6 +797,9 @@ export const usePlayer = create<State>((set, get) => {
           // retrying this dead end forever.
           stopTicker();
           set({ playing: false, loading: false });
+          document.title = "Dapple Music";
+          const currentNow = get().current;
+          pushDiscordPresence({ track: currentNow, position: a.currentTime, duration: a.duration || currentNow?.duration || 0, playing: false });
           get().notify("No similar songs found");
           return;
         }
@@ -776,6 +832,9 @@ export const usePlayer = create<State>((set, get) => {
           set({ playing: false, sleepAt: null });
           if (sleepTimer) clearInterval(sleepTimer);
           sleepTimer = null;
+          document.title = "Dapple Music";
+          const current = get().current;
+          pushDiscordPresence({ track: current, position: a.currentTime, duration: a.duration || current?.duration || 0, playing: false });
           get().notify("Sleep timer finished");
         }
       }, 1000);

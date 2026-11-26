@@ -45,6 +45,11 @@ Last.fm `artist.getsimilar`; a free key from last.fm/api) and
 `SOUNDCLOUD_CLIENT_ID`. Nothing is written to the repo; pass them at launch:
 `LASTFM_API_KEY=… npm run dev`. Without them, those steps silently no-op.
 
+Discord Rich Presence (desktop) is also optional: set `DISCORD_RPC_CLIENT_ID` to a
+Discord application's ID and run Dapple on the same machine as Discord desktop.
+The web client posts now-playing state to the local server, which updates your
+Discord activity. See `.env.example`.
+
 ## Features
 
 - **Player**: queue, shuffle, repeat one/all, crossfade fade-in/out, 0.75–2× speed,
