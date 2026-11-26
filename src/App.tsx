@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { Routes, Route } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { ScrollToTop } from "./components/ScrollToTop";
@@ -32,6 +32,19 @@ function PageFallback() {
 }
 
 export default function App() {
+  // Leaving the site mid-session? Warn that playback progress / changes may
+  // not be saved before the tab unloads.
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const { current } = usePlayer.getState();
+      if (!current) return;
+      e.preventDefault();
+      e.returnValue = "Changes may not have been saved.";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
+
   return (
     <Layout>
       <ScrollToTop />
