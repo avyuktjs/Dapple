@@ -10,6 +10,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    title: "1.4 — Update system, faster load, exit warning",
+    date: "2026-11-27",
+    changes: [
+      "App updates: new /api/version endpoint + Settings → App updates section with auto-check and 'Reload to latest'",
+      "Load time: Google Fonts stylesheet is now non-blocking; first contentful paint dropped from ~1.48s to ~1.04s",
+      "Leaving the site mid-play now warns: 'Changes may not have been saved.' — only while music is playing",
+      "Discord Rich Presence: now-playing pushed to local Discord desktop",
+      "Artist pages: co-credits fallback + discography fixes",
+      "Autoplay: popularity ranking, consensus waves, album caps",
+    ],
+  },
+  {
     title: "1.0 — Desktop player rebuilt from scratch",
     date: "2026-11-15",
     changes: [
@@ -122,4 +134,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 /** Current app version displayed in the UI footer. */
-export const APP_VERSION = "1.3";
+export const APP_VERSION = "1.4";

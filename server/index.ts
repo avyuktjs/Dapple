@@ -18,7 +18,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
 
 /** Shipped app version — bump alongside android/app/build.gradle versionName. */
-const APP_VERSION = "1.3";
+const APP_VERSION = "1.4";
 
 await app.register(fastifyWebsocket);
 await app.register(fastifyCompress, {
