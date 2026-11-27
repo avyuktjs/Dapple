@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useClerk, useUser } from "@clerk/react";
+import { useClerk, useUser } from "capacitor-clerk";
 import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield, Music2, ScrollText, ChevronRight, RefreshCw, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";

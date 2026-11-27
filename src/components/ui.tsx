@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Play, MoreHorizontal, Heart, ListPlus, ListMusic, Plus, Check, Download, ChevronRight, ChevronLeft, Disc3, Mic2, Share2 } from "lucide-react";
-import { Show, SignInButton, useAuth, useClerk } from "@clerk/react";
+import { Show, useAuth, useClerk } from "capacitor-clerk";
 import type { Collection, Track } from "../../shared/types";
 import { api, artUrl, streamUrl } from "../lib/api";
 import { fmtTime } from "../lib/format";

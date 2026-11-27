@@ -18,7 +18,7 @@ import type { Track } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
 import { ArtistName, Artwork, Empty, Skeleton } from "../components/ui";
-import { fmtTime } from "../lib/format";
+import { SeekBar } from "../components/SeekBar";
 
 /**
  * Deep link: /player/<trackId> opens a full-screen player for the track.
@@ -90,7 +90,6 @@ export default function PlayerPage() {
   const liked = favorites.some((t) => t.id === track.id);
   const shown = current?.id === track.id ? current : track;
   const total = duration || shown.duration || 0;
-  const pct = total > 0 ? Math.min(100, (position / total) * 100) : 0;
   const volPct = (muted ? 0 : volume) * 100;
 
   return (
@@ -157,23 +156,7 @@ export default function PlayerPage() {
 
         {/* Progress */}
         <div className="shrink-0">
-          <input
-            type="range"
-            min={0}
-            max={total || 0}
-            step={0.5}
-            value={Math.min(position, total || 0)}
-            onChange={(e) => seek(Number(e.target.value))}
-            aria-label="Seek"
-            className="np-seek w-full"
-            style={{
-              background: `linear-gradient(90deg, rgba(255,255,255,0.9) ${pct}%, rgba(255,255,255,0.18) ${pct}%)`,
-            }}
-          />
-          <div className="mt-1 flex justify-between text-[11px] tabular-nums text-white/50">
-            <span>{fmtTime(position)}</span>
-            <span>-{fmtTime(Math.max(0, total - position))}</span>
-          </div>
+          <SeekBar position={position} duration={total} onSeek={seek} />
         </div>
 
         {/* Transport */}

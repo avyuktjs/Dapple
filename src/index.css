@@ -30,22 +30,139 @@ button { cursor: pointer; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
-input[type="range"] { appearance: none; height: 4px; border-radius: 99px; background: #3c3c42; cursor: pointer; }
-input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #f7f7f8; box-shadow: 0 0 0 4px rgb(0 0 0 / .3); transition: transform .15s; }
-input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.25); }
-input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #f7f7f8; }
+input[type="range"]:not(.seek-input) { appearance: none; height: 4px; border-radius: 99px; background: #3c3c42; cursor: pointer; }
+input[type="range"]:not(.seek-input)::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #f7f7f8; box-shadow: 0 0 0 4px rgb(0 0 0 / .3); transition: transform .15s; }
+input[type="range"]:not(.seek-input)::-webkit-slider-thumb:hover { transform: scale(1.25); }
+input[type="range"]:not(.seek-input)::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #f7f7f8; }
 
 /* Safe area helpers */
 .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
 
-/* Seek bar — Now Playing (listenfree/Apple-style: 4px track, 12px thumb) */
-.np-seek { appearance: none; height: 4px !important; border-radius: 9999px; cursor: pointer; accent-color: #fff; transition: none; }
-.np-seek:hover { height: 4px !important; }
-.np-seek::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 9999px; background: #fff; border: 0; box-shadow: 0 1px 4px #00000073; cursor: pointer; transition: none; }
-.np-seek::-webkit-slider-thumb:hover { transform: none; }
-.np-seek:active::-webkit-slider-thumb { transform: none; }
-.np-seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 9999px; background: #fff; box-shadow: 0 1px 4px #00000073; cursor: pointer; }
+/* Seek bar — shared by the full-screen players.
+   Deliberately quiet: one solid track, one solid fill, a plain thumb.
+   The native input is invisible on top and handles every interaction. */
+.seek { --seek-pct: 0; }
+.seek-bar { position: relative; height: 28px; }
+.seek-rail,
+.seek-fill {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  border-radius: 999px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: height .15s ease;
+}
+.seek-rail { right: 6px; left: 6px; background: rgba(255,255,255,.15); }
+.seek-fill {
+  left: 6px;
+  width: calc((100% - 12px) * var(--seek-pct));
+  background: #f2f2f4;
+}
+.seek:hover .seek-rail,
+.seek:hover .seek-fill,
+.seek.is-dragging .seek-rail,
+.seek.is-dragging .seek-fill { height: 5px; }
+
+.seek-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(6px + (100% - 12px) * var(--seek-pct));
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.28), 0 1px 2px rgba(0,0,0,.4);
+  transition: height .15s ease, width .15s ease;
+}
+.seek:hover .seek-thumb { width: 5px; height: 18px; }
+.seek.is-dragging .seek-thumb { width: 5px; height: 18px; }
+
+/* Time bubble — flat and small, following the cursor while scrubbing. */
+.seek-bubble {
+  position: absolute;
+  bottom: calc(50% + 10px);
+  z-index: 2;
+  padding: 3px 6px;
+  border: 1px solid rgba(255,255,255,.09);
+  border-radius: 5px;
+  background: #17171a;
+  box-shadow: 0 3px 10px rgba(0,0,0,.35);
+  color: rgba(255,255,255,.82);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 3px);
+  transition: opacity .12s ease, transform .12s ease;
+}
+.seek-bubble[data-show="true"] { opacity: 1; transform: translate(-50%, 0); }
+
+.seek-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: rgba(255,255,255,.4);
+  font-size: 11px;
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+}
+.seek-times .is-live { color: rgba(255,255,255,.72); }
+
+.seek-input {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  touch-action: none;
+}
+.seek-input::-webkit-slider-runnable-track { height: 100%; border: 0; background: transparent; }
+.seek-input::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+}
+.seek-input::-moz-range-track { height: 100%; border: 0; background: transparent; }
+.seek-input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+}
+.seek.is-dragging .seek-input { cursor: grabbing; }
+
+/* Keyboard focus gets a quiet ring instead of the browser's default. */
+.seek:has(.seek-input:focus-visible) .seek-rail {
+  box-shadow: 0 0 0 2px rgba(255,255,255,.18);
+}
+.seek:has(.seek-input:focus-visible) .seek-thumb {
+  width: 5px;
+  height: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seek-rail, .seek-fill, .seek-thumb, .seek-bubble { transition: none; }
+}
 
 /* Animated "now playing" equalizer bars (list rows) */
 @keyframes eqbar { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
@@ -126,9 +243,25 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; bo
 .nowbar-control:hover { color: var(--color-accent); transform: translateY(-1px); }
 .nowbar-primary { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: #f0f1f3; color: #242426; transition: transform .16s, box-shadow .16s; }
 .nowbar-primary:hover { transform: scale(1.08); box-shadow: 0 5px 15px rgb(0 0 0 / .3); }
-.nowbar-progress { position: absolute; right: 0; bottom: 0; left: 0; width: 100%; height: 2px !important; border-radius: 0 !important; background: linear-gradient(90deg, var(--color-accent) var(--progress), #ffffff1c var(--progress)) !important; opacity: .78; }
-.nowbar-progress::-webkit-slider-thumb { width: 0; height: 0; box-shadow: none; opacity: 0; }
-.nowbar-progress::-moz-range-thumb { width: 0; height: 0; opacity: 0; }
+.nowbar-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 2px !important;
+  border-radius: 0 !important;
+  background-color: #ffffff14 !important;
+  background-image: linear-gradient(90deg, #8fa4ff, #c8d3ff 70%, #fff) !important;
+  background-repeat: no-repeat !important;
+  background-size: var(--progress) 100% !important;
+  box-shadow: 0 0 10px rgba(148,168,255,.3);
+  opacity: .9;
+  transition: height .16s ease, opacity .16s ease;
+}
+.nowbar:hover .nowbar-progress { height: 3px !important; opacity: 1; }
+input[type="range"].nowbar-progress::-webkit-slider-thumb { width: 0; height: 0; box-shadow: none; opacity: 0; }
+input[type="range"].nowbar-progress::-moz-range-thumb { width: 0; height: 0; opacity: 0; }
 
 .home-reference { max-width: 1400px; margin: 0 auto; }
 .home-reference.home-full { padding-top: 28px; }

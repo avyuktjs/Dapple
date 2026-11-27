@@ -31,6 +31,7 @@ import {
 import { usePlayer } from "../lib/store";
 import { fmtTime } from "../lib/format";
 import { artworkVariant, ArtistName, Artwork, TrackOptionsMenuButton, ExplicitBadge } from "./ui";
+import { SeekBar } from "./SeekBar";
 import type { LyricLine } from "../../shared/types";
 
 const PLAYER_ICONS = {
@@ -44,72 +45,6 @@ const PLAYER_ICONS = {
   repeat: "/icons/player/repeat.png",
   autoplay: "/icons/player/autoplay.png",
 };
-
-/* ─────────────────────────────────────────────────────────
-   Seek bar
-───────────────────────────────────────────────────────── */
-function SeekBar({
-  position,
-  duration,
-  onSeek,
-}: {
-  position: number;
-  duration: number;
-  onSeek: (v: number) => void;
-}) {
-  /* Keep the thumb local while the user is dragging so it never snaps back
-     against store updates; seek throttled live, full seek on release. */
-  const [preview, setPreview] = useState<number | null>(null);
-  const lastSeekAt = useRef(0);
-  const shown = preview ?? Math.min(position, duration || 0);
-  const pct = duration > 0 ? Math.min(100, (shown / duration) * 100) : 0;
-  return (
-    <div>
-      <input
-        type="range"
-        min={0}
-        max={duration || 0}
-        step={0.5}
-        value={Math.min(shown, duration || 0)}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          setPreview(v);
-          const now = Date.now();
-          if (now - lastSeekAt.current >= 80) {
-            lastSeekAt.current = now;
-            onSeek(v);
-          }
-        }}
-        onPointerDown={() => {
-          lastSeekAt.current = 0;
-        }}
-        onPointerUp={(e) => {
-          onSeek(Number(e.currentTarget.value));
-          setPreview(null);
-        }}
-        onPointerCancel={(e) => {
-          onSeek(Number(e.currentTarget.value));
-          setPreview(null);
-        }}
-        onBlur={() => {
-          if (preview !== null) {
-            onSeek(preview);
-            setPreview(null);
-          }
-        }}
-        aria-label="Seek"
-        className="np-seek w-full"
-        style={{
-          background: `linear-gradient(90deg, rgba(255,255,255,0.88) ${pct}%, rgba(255,255,255,0.18) ${pct}%)`,
-        }}
-      />
-      <div className="mt-1 flex justify-between text-[11px] tabular-nums text-white/40">
-        <span>{fmtTime(shown)}</span>
-        <span>-{fmtTime(Math.max(0, duration - shown))}</span>
-      </div>
-    </div>
-  );
-}
 
 /* ─────────────────────────────────────────────────────────
    Marquee — drifts only when the text is wider than its box

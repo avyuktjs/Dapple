@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Show, SignInButton, useAuth } from "@clerk/react";
+import { Show, useAuth, useClerk } from "capacitor-clerk";
 import { ExternalLink, Loader2, Music2, Unlink, X } from "lucide-react";
 import { api } from "../lib/api";
 
@@ -8,6 +8,7 @@ const POLL_TIMEOUT_MS = 5 * 60_000;
 
 export default function LastfmConnect() {
   const { isSignedIn } = useAuth();
+  const { openSignIn } = useClerk();
   const [session, setSession] = useState<{ configured: boolean; username: string | null } | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [authUrl, setAuthUrl] = useState<string | null>(null);
@@ -147,11 +148,12 @@ export default function LastfmConnect() {
             <p className="text-[12px] font-medium">Sign in to connect Last.fm</p>
             <p className="text-[10.5px] text-mute">Keep your scrobbling personal to your account.</p>
           </div>
-          <SignInButton mode="modal">
-            <button className="rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-ink transition hover:bg-white/90 active:scale-95">
-              Log in
-            </button>
-          </SignInButton>
+          <button
+            onClick={() => void openSignIn()}
+            className="rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-ink transition hover:bg-white/90 active:scale-95"
+          >
+            Log in
+          </button>
         </div>
       )}
 

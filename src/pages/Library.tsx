@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Heart, History, ListMusic, Plus, Trash2, Download } from "lucide-react";
-import { useAuth, useClerk } from "@clerk/react";
+import { useAuth, useClerk } from "capacitor-clerk";
 import { usePlayer } from "../lib/store";
 import { Artwork, Empty, TrackRow } from "../components/ui";
 

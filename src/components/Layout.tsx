@@ -1,6 +1,8 @@
 import { useEffect } from "react";
+import { Capacitor } from "@capacitor/core";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Show, SignInButton, UserButton, useAuth } from "@clerk/react";
+import { Show, useAuth, useClerk, useUser } from "capacitor-clerk";
+import { AuthView } from "capacitor-clerk/native";
 import {
   Home,
   Search,
@@ -22,22 +24,69 @@ const nav = [
   { to: "/settings", label: "You", icon: CircleUserRound },
 ];
 
-function AuthCorner({ className = "" }: { className?: string }) {
-  if (!CLERK_ENABLED) return null;
+const isNative = Capacitor.isNativePlatform();
+
+function AuthCornerInner({ className = "" }: { className?: string }) {
+  const { openSignIn, openUserProfile } = useClerk();
+  const { user } = useUser();
   return (
     <div className={className}>
       <Show when="signed-out">
-        <SignInButton mode="modal">
-          <button className="rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-ink transition hover:bg-white/90 active:scale-95">
+        {isNative ? (
+          <AuthView mode="signInOrUp" />
+        ) : (
+          <button
+            onClick={() => void openSignIn()}
+            className="rounded-full bg-white px-4 py-1.5 text-[12px] font-semibold text-ink transition hover:bg-white/90 active:scale-95"
+          >
             Log in
           </button>
-        </SignInButton>
+        )}
       </Show>
       <Show when="signed-in">
-        <UserButton appearance={{ elements: { avatarBox: "h-8 w-8 md:h-9 md:w-9" } }} />
+        <button
+          onClick={() => void openUserProfile()}
+          className="grid h-8 w-8 place-items-center overflow-hidden rounded-full ring-1 ring-white/20 transition hover:ring-white/40 md:h-9 md:w-9"
+          aria-label="Account"
+        >
+          {user?.imageUrl ? (
+            <img src={user.imageUrl} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <CircleUserRound size={18} />
+          )}
+        </button>
       </Show>
     </div>
   );
+}
+
+function AuthCorner({ className = "" }: { className?: string }) {
+  if (!CLERK_ENABLED) return null;
+  return <AuthCornerInner className={className} />;
+}
+
+/** Nav icon that becomes the signed-in user's avatar, with the normal
+    person glyph as the signed-out/loading fallback. */
+function NavUserIcon({ size = 18, active = false }: { size?: number; active?: boolean }) {
+  if (!CLERK_ENABLED) return <CircleUserRound size={size} strokeWidth={active ? 2 : 1.7} />;
+  return <ClerkNavAvatar size={size} active={active} />;
+}
+
+function ClerkNavAvatar({ size, active }: { size: number; active: boolean }) {
+  const { user } = useUser();
+  const image = user?.imageUrl;
+  if (image) {
+    return (
+      <img
+        src={image}
+        alt=""
+        draggable={false}
+        className={`rounded-full object-cover ${active ? "ring-2 ring-white/65" : "ring-1 ring-white/20"}`}
+        style={{ width: size + 2, height: size + 2 }}
+      />
+    );
+  }
+  return <CircleUserRound size={size} strokeWidth={active ? 2 : 1.7} />;
 }
 
 /** Installs the Clerk session-token getter for API calls (no-op when signed out). */
@@ -84,7 +133,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {({ isActive }) => (
                 <>
                   <span className={`grid h-8 w-8 place-items-center rounded-lg transition-colors duration-150 ${isActive ? "bg-white/12 text-white" : "text-zinc-500 group-hover:text-zinc-300"}`}>
-                    <Icon size={18} strokeWidth={isActive ? 2 : 1.7} />
+                    {to === "/settings" ? <NavUserIcon size={18} active={isActive} /> : <Icon size={18} strokeWidth={isActive ? 2 : 1.7} />}
                   </span>
                   <span className={`mt-1 text-[9px] font-semibold tracking-wide ${isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-400"}`}>
                     {label}
@@ -153,7 +202,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {({ isActive }) => (
               <>
                 <span className={`grid h-8 w-10 place-items-center rounded-lg transition-colors duration-150 ${isActive ? "bg-white/12 text-white" : "text-zinc-500"}`}>
-                  <Icon size={18} strokeWidth={isActive ? 2 : 1.7} />
+                  {to === "/settings" ? <NavUserIcon size={18} active={isActive} /> : <Icon size={18} strokeWidth={isActive ? 2 : 1.7} />}
                 </span>
                 <span className={isActive ? "text-white" : "text-zinc-500"}>{label}</span>
               </>
