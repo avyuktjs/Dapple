@@ -38,7 +38,7 @@ export function UpdatePrompt() {
   if (!available || !version) return null;
 
   return (
-    <div className="update-prompt mb-4 rounded-2xl border border-accent/30 bg-accent/10 p-3.5">
+    <div className="update-prompt mb-4 rounded-2xl border border-accent/30 bg-accent/10 p-3.5 md:hidden">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[12.5px] font-semibold text-white">Dapple Music v{version} is available</p>
