@@ -936,7 +936,7 @@ function MobilePlayer() {
   const controlBlock = (
     <div className="relative z-10 shrink-0 px-5 pt-4">
       <SeekBar position={position} duration={duration} onSeek={seek} />
-      <div className="mt-4 flex items-center justify-center gap-14">
+      <div className="mt-4 flex items-center justify-center gap-8">
         <button onClick={prev} className="grid h-12 w-12 place-items-center rounded-full transition active:scale-90 active:bg-white/10 opacity-90 hover:opacity-100 hover:bg-white/10" aria-label="Previous">
           <img src={PLAYER_ICONS.back} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
         </button>
