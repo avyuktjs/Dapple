@@ -36,8 +36,8 @@ export default function App() {
   // not be saved before the tab unloads.
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      const { current } = usePlayer.getState();
-      if (!current) return;
+      const { current, playing } = usePlayer.getState();
+      if (!current || !playing) return;
       e.preventDefault();
       e.returnValue = "Changes may not have been saved.";
     };
