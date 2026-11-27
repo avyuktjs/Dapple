@@ -11,6 +11,7 @@ import {
   CircleUserRound,
 } from "lucide-react";
 import { usePlayer } from "../lib/store";
+import { UpdatePrompt } from "./UpdatePrompt";
 import { MiniPlayer } from "./MiniPlayer";
 import { NowPlaying } from "./NowPlaying";
 import { setTokenGetter } from "../lib/auth";
@@ -181,6 +182,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       )}
 
       <main className="px-4 pb-[calc(var(--nav-h)+84px)] pt-4 md:ml-[78px] md:px-8 md:pb-24 md:pt-8">
+        <UpdatePrompt />
         {children}
       </main>
 
