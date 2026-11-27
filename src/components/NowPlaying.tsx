@@ -908,7 +908,7 @@ function MobilePlayer() {
 
   /* ── Bottom nav: Queue · Lyrics · Info — no background, blends with player ── */
   const bottomBar = (active?: MobileTab) => (
-    <div className="flex shrink-0 items-center justify-center gap-28 px-4 pt-2">
+    <div className="flex shrink-0 items-center justify-center gap-8 px-4 pt-2">
       {([
         { t: "queue" as MobileTab, label: "Queue", icon: <img src={PLAYER_ICONS.queue} alt="" className="h-[13px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} /> },
         { t: "lyrics" as MobileTab, label: "Lyrics", icon: <img src={PLAYER_ICONS.lyrics} alt="" className="h-[18px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} /> },

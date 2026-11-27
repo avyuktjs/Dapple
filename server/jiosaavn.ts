@@ -221,8 +221,9 @@ function decryptMediaUrl(enc: string): string {
     const tmpIn = `/tmp/opencode/jiosaavn_${Date.now()}.b64`;
     const tmpOut = `/tmp/opencode/jiosaavn_${Date.now()}.bin`;
     mkdirSync("/tmp/opencode", { recursive: true });
-    writeFileSync(tmpIn, enc);
-    execFileSync("openssl", ["enc", "-d", "-des-ecb", "-K", Buffer.from(KEY).toString("hex"), "-nopad", "-base64", "-in", tmpIn, "-out", tmpOut], { stdio: "ignore" });
+    // OpenSSL 3 needs the legacy provider for DES, and base64 input must be newline-terminated.
+    writeFileSync(tmpIn, enc + "\n");
+    execFileSync("openssl", ["enc", "-d", "-des-ecb", "-provider", "legacy", "-provider", "default", "-K", Buffer.from(KEY).toString("hex"), "-nopad", "-a", "-in", tmpIn, "-out", tmpOut], { stdio: "ignore" });
     const buf = readFileSync(tmpOut);
     const text = buf.toString("utf8").replace(/[\x00-\x1f]+$/g, "");
     const m = text.match(/https?:\/\/[^\s]+/);

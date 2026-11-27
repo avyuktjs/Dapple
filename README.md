@@ -57,8 +57,10 @@ Discord activity. See `.env.example`.
   **Autoplay (AutoQueue)**: the explicit queue plays fully; when it ends, up to 12 same-vibe tracks
   (same artist › album › language › mood, scored server-side) are appended and marked in Up Next
   so playback never stops and playlists/albums always finish first
-- **Library**: favorites, playlists (create/rename/delete/add/remove), history,
-  offline downloads — persisted in SQLite via `node:sqlite`
+- **Library**: favorites (liked songs), playlists (create/rename/delete/add/remove),
+  history, offline downloads — persisted in SQLite via `node:sqlite` (or Supabase
+  when `SUPABASE_URL` is set), scoped per signed-in user (Clerk) and shared for
+  anonymous visitors
 - **Lyrics**: LRCLIB exact match with fallbacks, LRC parsing, auto-scrolling
   synced lines, click a line to seek
 - **Party rooms**: websocket-synced playback (`/room/:code`), host broadcasts

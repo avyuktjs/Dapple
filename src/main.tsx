@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import React, { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ClerkProvider } from "capacitor-clerk";
@@ -7,12 +7,33 @@ import "./index.css";
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
 
+class ClerkErrorBoundary extends React.Component<{ children: React.ReactNode; fallback: React.ReactNode }, { hasError: boolean }> {
+  constructor(props: { children: React.ReactNode; fallback: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    if (typeof window !== "undefined") (window as any).__CLERK_FAILED__ = true;
+    return { hasError: true };
+  }
+  componentDidCatch(err: unknown) {
+    console.warn("Clerk failed to initialize; falling back to anonymous mode.", err);
+    if (typeof window !== "undefined") (window as any).__CLERK_FAILED__ = true;
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
 function Root() {
   if (!PUBLISHABLE_KEY) return <App />;
   return (
-    <ClerkProvider publishableKey={PUBLISHABLE_KEY}>
-      <App />
-    </ClerkProvider>
+    <ClerkErrorBoundary fallback={<App />}>
+      <ClerkProvider publishableKey={PUBLISHABLE_KEY}>
+        <App />
+      </ClerkProvider>
+    </ClerkErrorBoundary>
   );
 }
 

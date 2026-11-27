@@ -2,57 +2,117 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { HistoryEntry, Playlist, Track } from "../shared/types.ts";
+import { getSupabase } from "./supabase.ts";
 
 const DATA_DIR = process.env.DAPPLE_DATA ?? process.env.SONORA_DATA ?? join(process.cwd(), "data");
 mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(join(DATA_DIR, "sonora.db"));
+db.exec(`PRAGMA journal_mode = WAL;`);
 
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  CREATE TABLE IF NOT EXISTS favorites (
-    track_id   TEXT PRIMARY KEY,
-    payload    TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS playlists (
-    id         TEXT PRIMARY KEY,
-    name       TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS playlist_items (
-    playlist_id TEXT NOT NULL,
-    track_id    TEXT NOT NULL,
-    payload     TEXT NOT NULL,
-    position    INTEGER NOT NULL,
-    PRIMARY KEY (playlist_id, track_id)
-  );
-  CREATE TABLE IF NOT EXISTS history (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    track_id  TEXT NOT NULL,
-    payload   TEXT NOT NULL,
-    played_at INTEGER NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS settings (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-`);
+const sb = getSupabase();
+const useSb = !!sb;
 
+function hasTable(name: string): boolean {
+  const row = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name);
+  return !!row;
+}
+function columnsOf(table: string): string[] {
+  if (!hasTable(table)) return [];
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name);
+}
+function addColumn(table: string, col: string, ddl: string): void {
+  if (!hasTable(table)) return;
+  if (columnsOf(table).includes(col)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
+}
+
+// ---------- Migration: legacy single-user schema -> per-user schema ----------
+if (hasTable("favorites") && !columnsOf("favorites").includes("user_id")) {
+  db.exec(`
+    ALTER TABLE favorites RENAME TO favorites_legacy;
+    CREATE TABLE favorites (
+      track_id   TEXT NOT NULL,
+      user_id    TEXT NOT NULL DEFAULT 'anon',
+      payload    TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, track_id)
+    );
+    INSERT INTO favorites (track_id, user_id, payload, created_at)
+      SELECT track_id, 'anon', payload, created_at FROM favorites_legacy;
+    DROP TABLE favorites_legacy;
+  `);
+} else if (!hasTable("favorites")) {
+  db.exec(`
+    CREATE TABLE favorites (
+      track_id   TEXT NOT NULL,
+      user_id    TEXT NOT NULL DEFAULT 'anon',
+      payload    TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, track_id)
+    );
+  `);
+}
+if (!hasTable("playlists")) {
+  db.exec(`
+    CREATE TABLE playlists (
+      id         TEXT PRIMARY KEY,
+      name       TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      user_id    TEXT NOT NULL DEFAULT 'anon'
+    );
+  `);
+} else {
+  addColumn("playlists", "user_id", "TEXT NOT NULL DEFAULT 'anon'");
+}
+if (!hasTable("playlist_items")) {
+  db.exec(`
+    CREATE TABLE playlist_items (
+      playlist_id TEXT NOT NULL,
+      track_id    TEXT NOT NULL,
+      payload     TEXT NOT NULL,
+      position    INTEGER NOT NULL,
+      PRIMARY KEY (playlist_id, track_id)
+    );
+  `);
+}
+if (!hasTable("history")) {
+  db.exec(`
+    CREATE TABLE history (
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id   TEXT NOT NULL DEFAULT 'anon',
+      track_id  TEXT NOT NULL,
+      payload   TEXT NOT NULL,
+      played_at INTEGER NOT NULL
+    );
+  `);
+} else {
+  addColumn("history", "user_id", "TEXT NOT NULL DEFAULT 'anon'");
+}
+if (!hasTable("settings")) {
+  db.exec(`
+    CREATE TABLE settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+}
+
+// ---------- SQLite prepared statements ----------
 const q = {
-  favList: db.prepare("SELECT payload FROM favorites ORDER BY created_at DESC"),
+  favList: db.prepare("SELECT payload FROM favorites WHERE user_id = ? ORDER BY created_at DESC"),
   favAdd: db.prepare(
-    "INSERT INTO favorites (track_id, payload, created_at) VALUES (?, ?, ?) ON CONFLICT(track_id) DO NOTHING",
+    "INSERT INTO favorites (track_id, user_id, payload, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, track_id) DO NOTHING",
   ),
-  favDel: db.prepare("DELETE FROM favorites WHERE track_id = ?"),
+  favDel: db.prepare("DELETE FROM favorites WHERE user_id = ? AND track_id = ?"),
+  favHas: db.prepare("SELECT 1 FROM favorites WHERE user_id = ? AND track_id = ?"),
 
-  plList: db.prepare("SELECT id, name, created_at FROM playlists ORDER BY created_at DESC"),
-  plGet: db.prepare("SELECT id, name, created_at FROM playlists WHERE id = ?"),
-  plAdd: db.prepare("INSERT INTO playlists (id, name, created_at) VALUES (?, ?, ?)"),
-  plDel: db.prepare("DELETE FROM playlists WHERE id = ?"),
-  plItems: db.prepare(
-    "SELECT payload FROM playlist_items WHERE playlist_id = ? ORDER BY position ASC",
-  ),
+  plList: db.prepare("SELECT id, name, created_at, user_id FROM playlists WHERE user_id = ? ORDER BY created_at DESC"),
+  plGet: db.prepare("SELECT id, name, created_at, user_id FROM playlists WHERE id = ?"),
+  plAdd: db.prepare("INSERT INTO playlists (id, name, created_at, user_id) VALUES (?, ?, ?, ?)"),
+  plDel: db.prepare("DELETE FROM playlists WHERE id = ? AND user_id = ?"),
+  plRename: db.prepare("UPDATE playlists SET name = ? WHERE id = ? AND user_id = ?"),
+  plItems: db.prepare("SELECT payload FROM playlist_items WHERE playlist_id = ? ORDER BY position ASC"),
   plItemAdd: db.prepare(
     `INSERT INTO playlist_items (playlist_id, track_id, payload, position)
      VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM playlist_items WHERE playlist_id = ?))
@@ -61,10 +121,10 @@ const q = {
   plItemDel: db.prepare("DELETE FROM playlist_items WHERE playlist_id = ? AND track_id = ?"),
   plItemsClear: db.prepare("DELETE FROM playlist_items WHERE playlist_id = ?"),
 
-  histAdd: db.prepare("INSERT INTO history (track_id, payload, played_at) VALUES (?, ?, ?)"),
-  histList: db.prepare("SELECT payload, played_at FROM history ORDER BY played_at DESC LIMIT ?"),
+  histAdd: db.prepare("INSERT INTO history (user_id, track_id, payload, played_at) VALUES (?, ?, ?, ?)"),
+  histList: db.prepare("SELECT payload, played_at FROM history WHERE user_id = ? ORDER BY played_at DESC LIMIT ?"),
   histTrim: db.prepare(
-    "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY played_at DESC LIMIT 500)",
+    "DELETE FROM history WHERE user_id = ? AND id NOT IN (SELECT id FROM history WHERE user_id = ? ORDER BY played_at DESC LIMIT 500)",
   ),
 
   setGet: db.prepare("SELECT value FROM settings WHERE key = ?"),
@@ -74,24 +134,86 @@ const q = {
   setDel: db.prepare("DELETE FROM settings WHERE key = ?"),
 };
 
-const parse = (payload: string): Track => JSON.parse(payload) as Track;
+const parse = (payload: string | unknown): Track =>
+  typeof payload === "string" ? (JSON.parse(payload) as Track) : (payload as Track);
 
+const ANON = "anon";
+const uid = (userId?: string | null): string => (userId && userId.trim() ? userId.trim() : ANON);
+
+// ---------- favorites ----------
 export const favorites = {
-  list: (): Track[] => q.favList.all().map((r) => parse(r.payload as string)),
-  add: (track: Track) => void q.favAdd.run(track.id, JSON.stringify(track), Date.now()),
-  remove: (id: string) => void q.favDel.run(id),
-  has: (id: string) => q.favList.all().some((r) => (r.payload as string).includes(`"${id}"`)),
+  async list(userId?: string | null): Promise<Track[]> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      const { data, error } = await sb.from("favorites").select("payload").eq("user_id", u).order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []).map((r) => parse(r.payload));
+    }
+    return q.favList.all(u).map((r) => parse(r.payload as string));
+  },
+  async add(track: Track, userId?: string | null): Promise<void> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      await sb.from("favorites").upsert({ user_id: u, track_id: track.id, payload: track, created_at: Date.now() });
+      return;
+    }
+    q.favAdd.run(track.id, u, JSON.stringify(track), Date.now());
+  },
+  async remove(id: string, userId?: string | null): Promise<void> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      await sb.from("favorites").delete().eq("user_id", u).eq("track_id", id);
+      return;
+    }
+    q.favDel.run(u, id);
+  },
+  async has(id: string, userId?: string | null): Promise<boolean> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      const { data } = await sb.from("favorites").select("track_id").eq("user_id", u).eq("track_id", id).limit(1);
+      return !!(data && data.length);
+    }
+    return !!q.favHas.get(u, id);
+  },
 };
 
+// ---------- playlists ----------
 export const playlists = {
-  list: (): Playlist[] =>
-    q.plList.all().map((r) => ({
+  async list(userId?: string | null): Promise<Playlist[]> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      const { data: pls } = await sb.from("playlists").select("*").eq("user_id", u).order("created_at", { ascending: false });
+      const out: Playlist[] = [];
+      for (const p of pls ?? []) {
+        const { data: items } = await sb.from("playlist_items").select("payload, position").eq("playlist_id", p.id).order("position", { ascending: true });
+        out.push({
+          id: p.id,
+          name: p.name,
+          createdAt: p.created_at,
+          tracks: (items ?? []).map((i) => parse(i.payload)),
+        });
+      }
+      return out;
+    }
+    return q.plList.all(u).map((r) => ({
       id: r.id as string,
       name: r.name as string,
       createdAt: r.created_at as number,
       tracks: q.plItems.all(r.id as string).map((i) => parse(i.payload as string)),
-    })),
-  get: (id: string): Playlist | null => {
+    }));
+  },
+  async get(id: string): Promise<Playlist | null> {
+    if (useSb && sb) {
+      const { data: p } = await sb.from("playlists").select("*").eq("id", id).maybeSingle();
+      if (!p) return null;
+      const { data: items } = await sb.from("playlist_items").select("payload, position").eq("playlist_id", id).order("position", { ascending: true });
+      return {
+        id: p.id,
+        name: p.name,
+        createdAt: p.created_at,
+        tracks: (items ?? []).map((i) => parse(i.payload)),
+      };
+    }
     const row = q.plGet.get(id);
     if (!row) return null;
     return {
@@ -101,31 +223,90 @@ export const playlists = {
       tracks: q.plItems.all(id).map((i) => parse(i.payload as string)),
     };
   },
-  create: (id: string, name: string) => void q.plAdd.run(id, name, Date.now()),
-  rename: (id: string, name: string) =>
-    void db.prepare("UPDATE playlists SET name = ? WHERE id = ?").run(name, id),
-  remove: (id: string) => {
-    q.plItemsClear.run(id);
-    q.plDel.run(id);
+  async owner(id: string): Promise<string | null> {
+    if (useSb && sb) {
+      const { data } = await sb.from("playlists").select("user_id").eq("id", id).maybeSingle();
+      return data?.user_id ?? null;
+    }
+    const row = q.plGet.get(id);
+    return row ? (row.user_id as string) : null;
   },
-  addTrack: (id: string, track: Track) =>
-    void q.plItemAdd.run(id, track.id, JSON.stringify(track), id),
-  removeTrack: (id: string, trackId: string) => void q.plItemDel.run(id, trackId),
+  async create(id: string, name: string, userId?: string | null): Promise<void> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      await sb.from("playlists").insert({ id, name, created_at: Date.now(), user_id: u });
+      return;
+    }
+    q.plAdd.run(id, name, Date.now(), u);
+  },
+  async rename(id: string, name: string, userId?: string | null): Promise<void> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      await sb.from("playlists").update({ name }).eq("id", id).eq("user_id", u);
+      return;
+    }
+    q.plRename.run(name, id, u);
+  },
+  async remove(id: string, userId?: string | null): Promise<void> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      await sb.from("playlist_items").delete().eq("playlist_id", id);
+      await sb.from("playlists").delete().eq("id", id).eq("user_id", u);
+      return;
+    }
+    q.plItemsClear.run(id);
+    q.plDel.run(id, u);
+  },
+  async addTrack(id: string, track: Track): Promise<void> {
+    if (useSb && sb) {
+      const { data } = await sb.from("playlist_items").select("position").eq("playlist_id", id).order("position", { ascending: false }).limit(1);
+      const pos = (data && data.length ? (data[0].position as number) : 0) + 1;
+      await sb.from("playlist_items").upsert({ playlist_id: id, track_id: track.id, payload: track, position: pos });
+      return;
+    }
+    q.plItemAdd.run(id, track.id, JSON.stringify(track), id);
+  },
+  async removeTrack(id: string, trackId: string): Promise<void> {
+    if (useSb && sb) {
+      await sb.from("playlist_items").delete().eq("playlist_id", id).eq("track_id", trackId);
+      return;
+    }
+    q.plItemDel.run(id, trackId);
+  },
 };
 
+// ---------- history ----------
 export const history = {
-  add: (track: Track) => {
-    q.histAdd.run(track.id, JSON.stringify(track), Date.now());
-    q.histTrim.run();
+  async add(track: Track, userId?: string | null): Promise<void> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      await sb.from("history").insert({ user_id: u, track_id: track.id, payload: track, played_at: Date.now() });
+      // trim
+      const { data } = await sb.from("history").select("id").eq("user_id", u).order("played_at", { ascending: false }).range(500, 100000);
+      if (data && data.length) {
+        const ids = data.map((r) => r.id);
+        await sb.from("history").delete().in("id", ids);
+      }
+      return;
+    }
+    const u2 = u;
+    q.histAdd.run(u2, track.id, JSON.stringify(track), Date.now());
+    q.histTrim.run(u2, u2);
   },
-  list: (limit = 50): HistoryEntry[] =>
-    q.histList.all(limit).map((r) => ({
+  async list(limit = 50, userId?: string | null): Promise<HistoryEntry[]> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      const { data } = await sb.from("history").select("payload, played_at").eq("user_id", u).order("played_at", { ascending: false }).limit(limit);
+      return (data ?? []).map((r) => ({ track: parse(r.payload), playedAt: r.played_at }));
+    }
+    return q.histList.all(u, limit).map((r) => ({
       track: parse(r.payload as string),
       playedAt: r.played_at as number,
-    })),
+    }));
+  },
 };
 
-/** Small key/value store for app settings (plugin state, credentials, flags). */
+// ---------- settings (local sqlite only) ----------
 export const settings = {
   get: (key: string): string | null => {
     const row = q.setGet.get(key);

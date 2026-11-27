@@ -79,6 +79,7 @@ export const api = {
     json<{ ok: true }>(`/api/favorites/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   playlists: () => json<Playlist[]>("/api/playlists"),
+  playlist: (id: string) => json<Playlist>(`/api/playlists/${encodeURIComponent(id)}`),
   createPlaylist: (name: string) =>
     json<Playlist>("/api/playlists", { method: "POST", body: JSON.stringify({ name }) }),
   deletePlaylist: (id: string) =>

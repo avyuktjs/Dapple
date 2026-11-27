@@ -1010,45 +1010,76 @@ app.get<{ Querystring: { artist?: string; title?: string; album?: string; durati
   },
 );
 
-app.get("/api/favorites", async () => favorites.list());
+app.get("/api/favorites", async (req) => {
+  const userId = await getClerkUserId(req);
+  return favorites.list(userId);
+});
 app.post<{ Body: { track: Track } }>("/api/favorites", async (req) => {
-  favorites.add(req.body.track);
+  const userId = await getClerkUserId(req);
+  await favorites.add(req.body.track, userId ?? undefined);
   return { ok: true };
 });
 app.delete<{ Params: Id }>("/api/favorites/:id", async (req) => {
-  favorites.remove(req.params.id);
+  const userId = await getClerkUserId(req);
+  await favorites.remove(req.params.id, userId ?? undefined);
   return { ok: true };
 });
 
-app.get("/api/playlists", async () => playlists.list());
+app.get("/api/playlists", async (req) => {
+  const userId = await getClerkUserId(req);
+  return playlists.list(userId);
+});
+// Public read by id (used for shared playlist links). Mutations still require ownership.
+app.get<{ Params: Id }>("/api/playlists/:id", async (req, reply) => {
+  const pl = await playlists.get(req.params.id);
+  if (!pl) return reply.code(404).send({ error: "not_found" });
+  return pl;
+});
 app.post<{ Body: { name: string } }>("/api/playlists", async (req) => {
+  const userId = await getClerkUserId(req);
   const id = crypto.randomUUID();
-  playlists.create(id, req.body.name?.trim() || "New playlist");
+  await playlists.create(id, req.body.name?.trim() || "New playlist", userId ?? undefined);
   return playlists.get(id);
 });
-app.patch<{ Params: Id; Body: { name: string } }>("/api/playlists/:id", async (req) => {
-  playlists.rename(req.params.id, req.body.name);
+app.patch<{ Params: Id; Body: { name: string } }>("/api/playlists/:id", async (req, reply) => {
+  const userId = await getClerkUserId(req);
+  const uid = userId ?? "anon";
+  if ((await playlists.owner(req.params.id)) !== uid) return reply.code(403).send({ error: "forbidden" });
+  await playlists.rename(req.params.id, req.body.name, uid);
   return playlists.get(req.params.id);
 });
-app.delete<{ Params: Id }>("/api/playlists/:id", async (req) => {
-  playlists.remove(req.params.id);
+app.delete<{ Params: Id }>("/api/playlists/:id", async (req, reply) => {
+  const userId = await getClerkUserId(req);
+  const uid = userId ?? "anon";
+  if ((await playlists.owner(req.params.id)) !== uid) return reply.code(403).send({ error: "forbidden" });
+  await playlists.remove(req.params.id, uid);
   return { ok: true };
 });
-app.post<{ Params: Id; Body: { track: Track } }>("/api/playlists/:id/tracks", async (req) => {
-  playlists.addTrack(req.params.id, req.body.track);
+app.post<{ Params: Id; Body: { track: Track } }>("/api/playlists/:id/tracks", async (req, reply) => {
+  const userId = await getClerkUserId(req);
+  const uid = userId ?? "anon";
+  if ((await playlists.owner(req.params.id)) !== uid) return reply.code(403).send({ error: "forbidden" });
+  await playlists.addTrack(req.params.id, req.body.track);
   return playlists.get(req.params.id);
 });
 app.delete<{ Params: { id: string; trackId: string } }>(
   "/api/playlists/:id/tracks/:trackId",
-  async (req) => {
-    playlists.removeTrack(req.params.id, req.params.trackId);
+  async (req, reply) => {
+    const userId = await getClerkUserId(req);
+    const uid = userId ?? "anon";
+    if ((await playlists.owner(req.params.id)) !== uid) return reply.code(403).send({ error: "forbidden" });
+    await playlists.removeTrack(req.params.id, req.params.trackId);
     return playlists.get(req.params.id);
   },
 );
 
-app.get("/api/history", async () => history.list(60));
+app.get("/api/history", async (req) => {
+  const userId = await getClerkUserId(req);
+  return history.list(60, userId ?? undefined);
+});
 app.post<{ Body: { track: Track } }>("/api/history", async (req) => {
-  history.add(req.body.track);
+  const userId = await getClerkUserId(req);
+  await history.add(req.body.track, userId ?? undefined);
   return { ok: true };
 });
 

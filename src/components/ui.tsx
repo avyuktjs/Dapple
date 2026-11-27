@@ -23,7 +23,7 @@ const SOURCE_LABEL: Record<string, string> = {
 const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 function useAuthGate() {
-  if (!CLERK_ENABLED) return { gated: false as const, require: () => true };
+  if (!CLERK_ENABLED || (typeof window !== "undefined" && (window as any).__CLERK_FAILED__)) return { gated: false as const, require: () => true };
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const { isSignedIn } = useAuth();
   // eslint-disable-next-line react-hooks/rules-of-hooks

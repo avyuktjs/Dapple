@@ -62,14 +62,14 @@ function AuthCornerInner({ className = "" }: { className?: string }) {
 }
 
 function AuthCorner({ className = "" }: { className?: string }) {
-  if (!CLERK_ENABLED) return null;
+  if (!CLERK_ENABLED || (window as any).__CLERK_FAILED__) return null;
   return <AuthCornerInner className={className} />;
 }
 
 /** Nav icon that becomes the signed-in user's avatar, with the normal
     person glyph as the signed-out/loading fallback. */
 function NavUserIcon({ size = 18, active = false }: { size?: number; active?: boolean }) {
-  if (!CLERK_ENABLED) return <CircleUserRound size={size} strokeWidth={active ? 2 : 1.7} />;
+  if (!CLERK_ENABLED || (window as any).__CLERK_FAILED__) return <CircleUserRound size={size} strokeWidth={active ? 2 : 1.7} />;
   return <ClerkNavAvatar size={size} active={active} />;
 }
 
@@ -94,6 +94,7 @@ function ClerkNavAvatar({ size, active }: { size: number; active: boolean }) {
 function AuthTokenSync() {
   const { getToken, isSignedIn } = useAuth();
   useEffect(() => {
+    if ((window as any).__CLERK_FAILED__) return;
     setTokenGetter(isSignedIn ? () => getToken() : null);
     return () => setTokenGetter(null);
   }, [getToken, isSignedIn]);
@@ -112,7 +113,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-full">
-      {CLERK_ENABLED ? <AuthTokenSync /> : null}
+      {CLERK_ENABLED && !(window as any).__CLERK_FAILED__ ? <AuthTokenSync /> : null}
       <aside className="side-rail fixed inset-y-0 left-0 z-30 hidden w-[78px] flex-col items-center py-4 md:flex">
         <button onClick={() => navigate("/")} className="group relative mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-2xl ring-1 ring-white/10 transition hover:ring-white/25" aria-label="Dapple Music home">
           <img src="/icon.png" alt="Dapple Music" className="h-full w-full object-cover transition duration-300 group-hover:scale-110" />
@@ -170,12 +171,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <button onClick={() => navigate("/search")} className="text-mute" aria-label="Search">
             <Search size={19} />
           </button>
-          {!onProfilePage && <AuthCorner />}
+          {!onProfilePage && CLERK_ENABLED && !(window as any).__CLERK_FAILED__ && <AuthCorner />}
         </div>
       </header>
 
       {/* desktop auth corner */}
-      {CLERK_ENABLED && !onProfilePage && (
+      {CLERK_ENABLED && !(window as any).__CLERK_FAILED__ && !onProfilePage && (
         <div className="fixed right-6 top-5 z-30 hidden md:block">
           <AuthCorner />
         </div>
