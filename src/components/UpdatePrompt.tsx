@@ -45,7 +45,14 @@ export function UpdatePrompt() {
           <p className="mt-0.5 text-[11px] text-white/70">You're on v{APP_VERSION}. Reload for the latest.</p>
         </div>
         <button
-          onClick={() => window.location.reload()}
+          onClick={() => {
+            // Bypass the service worker cache so the reload fetches the fresh
+            // bundle (the SW can serve stale app-shell assets after an update).
+            if ("serviceWorker" in navigator) {
+              void navigator.serviceWorker.getRegistrations().then((rs) => Promise.all(rs.map((r) => r.unregister()))).catch(() => {});
+            }
+            window.location.reload();
+          }}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[11.5px] font-semibold text-ink transition hover:bg-accent-2"
         >
           <RefreshCw size={12} /> Reload to latest
