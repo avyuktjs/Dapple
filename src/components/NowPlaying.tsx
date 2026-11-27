@@ -36,10 +36,10 @@ import type { LyricLine } from "../../shared/types";
 
 const PLAYER_ICONS = {
   lyrics: "/icons/player/lyrics.png",
-  back: "/icons/player/prev.svg",
+  back: "/icons/player/back.png",
   pause: "/icons/player/pause.png",
-  play: "/icons/player/play.svg",
-  next: "/icons/player/next.svg",
+  play: "/icons/player/play.png",
+  next: "/icons/player/next.png",
   queue: "/icons/player/queue.png",
   shuffle: "/icons/player/shuffle.png",
   repeat: "/icons/player/repeat.png",
@@ -874,6 +874,62 @@ function MoreButton({ className, size = 18 }: { className?: string; size?: numbe
 }
 
 /* ─────────────────────────────────────────────────────────
+   Ambient background — ListenFree-style blurred artwork with a
+   "blur cascade" toward the bottom (see .np-ambient in index.css).
+   `immersive` shows the sharp cover on top; otherwise just the glow.
+   ───────────────────────────────────────────────────────── */
+function AmbientBackground({
+  artwork,
+  immersive = false,
+}: {
+  artwork?: string | null;
+  immersive?: boolean;
+}) {
+  if (!artwork) return null;
+  const url = artworkVariant(artwork, 500);
+  const layer = (cls: string) => (
+    <div className={cls} style={{ backgroundImage: `url(${url})` }} aria-hidden />
+  );
+  return (
+    <div className="np-ambient" aria-hidden>
+      {immersive ? (
+        <div
+          className="np-ambient__art"
+          style={{ backgroundImage: `url(${artwork})` }}
+        />
+      ) : (
+        <>
+          <div
+            className="absolute inset-0"
+            style={{
+              backgroundImage: `url(${url})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+              filter: "blur(120px) saturate(2.35) brightness(0.88)",
+              transform: "scale(1.22)",
+            }}
+          />
+          <div className="np-ambient__wash" />
+        </>
+      )}
+      <div className="np-ambient__vignette" />
+      <div className="np-blur-cascade">
+        {layer("np-blur-cascade__layer np-blur-cascade__layer--soft")}
+        {layer("np-blur-cascade__layer np-blur-cascade__layer--medium")}
+        {layer("np-blur-cascade__layer np-blur-cascade__layer--strong")}
+        {layer("np-blur-cascade__layer np-blur-cascade__layer--deep")}
+        <div className="np-blur-cascade__bottom">
+          <div
+            className="np-blur-cascade__bottom-image"
+            style={{ backgroundImage: `url(${url})` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────
    MOBILE player
 ───────────────────────────────────────────────────────── */
 type MobileTab = "player" | "lyrics" | "queue" | "info";
@@ -934,9 +990,9 @@ function MobilePlayer() {
 
   /* ── Seek + transport + volume ── */
   const controlBlock = (
-    <div className="relative z-10 shrink-0 px-5 pt-4">
+    <div className="relative z-10 shrink-0 px-5 pt-1">
       <SeekBar position={position} duration={duration} onSeek={seek} />
-      <div className="mt-4 flex items-center justify-center gap-8">
+      <div className="mt-4 flex items-center justify-center gap-10">
         <button onClick={prev} className="grid h-12 w-12 place-items-center rounded-full transition active:scale-90 active:bg-white/10 opacity-90 hover:opacity-100 hover:bg-white/10" aria-label="Previous">
           <img src={PLAYER_ICONS.back} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
         </button>
@@ -957,7 +1013,7 @@ function MobilePlayer() {
       className="relative z-20 shrink-0"
       style={{
         background: "transparent",
-        paddingBottom: "max(14px, env(safe-area-inset-bottom))",
+        paddingBottom: "max(44px, calc(env(safe-area-inset-bottom) + 30px))",
       }}
     >
       {bottomBar(active)}
@@ -980,29 +1036,7 @@ function MobilePlayer() {
         style={{ background: "#0e0e11" }}
         {...dragProps}
       >
-        {current.artwork && (
-          <>
-            {/* Frosted artwork backdrop — stays visible behind the lyrics */}
-            <div
-              className="pointer-events-none absolute inset-0"
-              style={{
-                backgroundImage: `url(${artworkVariant(current.artwork, 150)})`,
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-                filter: "blur(46px) brightness(0.78) saturate(1.12)",
-                transform: "scale(1.3)",
-              }}
-            />
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  "linear-gradient(to bottom, rgba(11,11,14,0.3) 0%, rgba(11,11,14,0.04) 26%, rgba(11,11,14,0) 58%, rgba(11,11,14,0.3) 100%)",
-              }}
-            />
-          </>
-        )}
+        <AmbientBackground artwork={current.artwork} immersive />
 
         {/* Draggable mini header */}
         <div
@@ -1047,7 +1081,8 @@ function MobilePlayer() {
     );
   }
 
-  /* ── Main player view — full-bleed immersive artwork (fills the screen) ── */
+  /* ── Main player view — ListenFree-style: sharp cover on top,
+        blurred "blur-cascade" glow rising from the bottom ── */
   return (
     <div
       ref={drag.ref}
@@ -1055,36 +1090,16 @@ function MobilePlayer() {
       style={{ background: "#0d0d10", touchAction: "none" }}
       {...dragProps}
     >
-      {/* Artwork — fills the full page area (no empty void), fading into dark below */}
-      <div className="relative min-h-0 flex-1 touch-none select-none overflow-hidden">
-        {current.artwork && (
-          <>
-            <img
-              src={current.artwork}
-              alt=""
-              aria-hidden
-              loading="eager"
-              fetchPriority="high"
-              decoding="async"
-              draggable={false}
-              className="absolute inset-0 h-full w-full select-none object-cover object-top"
-              style={{ filter: "brightness(0.92)" }}
-            />
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  "linear-gradient(to bottom, rgba(13,13,16,0.08) 0%, rgba(13,13,16,0) 18%, rgba(13,13,16,0) 52%, rgba(13,13,16,0.18) 68%, rgba(13,13,16,0.55) 84%, #0d0d10 100%)",
-              }}
-            />
-          </>
-        )}
-        {/* Close button — sits on the artwork */}
+      <AmbientBackground artwork={current.artwork} immersive />
+
+      {/* Top bar — back arrow only, floating on the artwork */}
+      <div
+        className="relative z-10 flex shrink-0 items-center px-4"
+        style={{ paddingTop: "max(12px, calc(env(safe-area-inset-top) + 8px))" }}
+      >
         <button
           onClick={drag.dismiss}
-          className="absolute left-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-full bg-black/35 text-white backdrop-blur-md transition active:scale-90"
-          style={{ top: "max(12px, calc(env(safe-area-inset-top) + 8px))" }}
+          className="grid h-10 w-10 place-items-center rounded-full bg-black/35 text-white backdrop-blur-md transition active:scale-90"
           aria-label="Close"
           onPointerDown={(e) => e.stopPropagation()}
         >
@@ -1092,41 +1107,42 @@ function MobilePlayer() {
         </button>
       </div>
 
-      {/* Title block */}
-      <div className="relative z-10 shrink-0 px-5 pb-1 pt-1">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0 pb-0.5 select-none">
-            <h1 className="flex items-center gap-1.5 text-[25px] leading-[1.14] text-white" style={{ fontFamily: "var(--font-player)", fontWeight: 750, letterSpacing: "-0.03em" }}>
-              {current.explicit && <ExplicitBadge className="shrink-0" />}
-              <Marquee text={current.title} />
-            </h1>
-            <p className="mt-1.5 truncate text-[14px] text-white/70">
-              <ArtistName track={current} onNavigate={drag.dismiss} className="hover:text-white hover:underline underline-offset-2" />
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              onClick={() => void toggleFavorite(current)}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/15 active:scale-90"
-              aria-label={liked ? "Unfavorite" : "Favorite"}
-            >
-              <Heart
-                size={19}
-                strokeWidth={liked ? 0 : 1.8}
-                fill={liked ? "currentColor" : "none"}
-                className="text-white"
-              />
-            </button>
-            <MoreButton
-              size={18}
-              className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/15 active:scale-90"
+      {/* Spacer — artwork occupies the upper ~57% of the screen */}
+      <div className="min-h-0 flex-1" />
+
+      {/* Title row — copy left, heart + more right (ListenFree layout) */}
+      <div className="relative z-10 flex shrink-0 items-center justify-between gap-3 px-5 pb-1">
+        <div className="min-w-0 pb-0.5 select-none">
+          <h1 className="flex items-center gap-1.5 text-[25px] leading-[1.14] text-white" style={{ fontFamily: "var(--font-player)", fontWeight: 750, letterSpacing: "-0.03em" }}>
+            {current.explicit && <ExplicitBadge className="shrink-0" />}
+            <Marquee text={current.title} />
+          </h1>
+          <p className="mt-1.5 truncate text-[14px] text-white/70">
+            <ArtistName track={current} onNavigate={drag.dismiss} className="hover:text-white hover:underline underline-offset-2" />
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            onClick={() => void toggleFavorite(current)}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/15 active:scale-90"
+            aria-label={liked ? "Unfavorite" : "Favorite"}
+          >
+            <Heart
+              size={19}
+              strokeWidth={liked ? 0 : 1.8}
+              fill={liked ? "currentColor" : "none"}
+              className="text-white"
             />
-          </div>
+          </button>
+          <MoreButton
+            size={18}
+            className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white backdrop-blur-sm transition hover:bg-white/15 active:scale-90"
+          />
         </div>
       </div>
 
       {controlBlock}
-      <div className="h-2" />
+      <div className="h-2 shrink-0" />
 
       {bottomBand(tab)}
     </div>

@@ -10,6 +10,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    title: "2.0 — Reload bypass, tighter player tabs, perf + updates",
+    date: "2026-11-27",
+    changes: [
+      "Update prompt reload now bypasses the service worker cache so the new bundle actually loads",
+      "NowPlaying mobile bottom tabs (Queue / Lyrics / Info): tightened spacing",
+      "Load time: Google Fonts stylesheet is now non-blocking; first contentful paint dropped from ~1.48s to ~1.04s",
+      "Leaving the site mid-play now warns: 'Changes may not have been saved.' — only while music is playing",
+      "Discord Rich Presence: now-playing pushed to local Discord desktop",
+      "Artist pages: co-credits fallback + discography fixes",
+      "Autoplay: popularity ranking, consensus waves, album caps",
+      "NowPlaying prev/play/next controls: tightened spacing",
+    ],
+  },
+  {
     title: "1.6 — Reload bypass + tighter player tabs",
     date: "2026-11-27",
     changes: [
@@ -161,4 +175,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 /** Current app version displayed in the UI footer. */
-export const APP_VERSION = "1.6";
+export const APP_VERSION = "2.0";
