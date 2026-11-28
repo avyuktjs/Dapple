@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Play, Shuffle, ArrowLeft, Trash2, X, Share2, Copy, Check } from "lucide-react";
+import { Play, Shuffle, ArrowLeft, Trash2, X, Share2, Copy, Check, MoreHorizontal, Pencil } from "lucide-react";
 import type { Playlist, Track } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
-import { Artwork, Empty, TrackRow } from "../components/ui";
+import { Artwork, Empty, TrackOptionsMenuButton, TrackRow } from "../components/ui";
 import { fmtTime, fmtLong } from "../lib/format";
 
 export default function PlaylistPage() {
@@ -15,6 +15,7 @@ export default function PlaylistPage() {
   const play = usePlayer((s) => s.play);
   const playCollection = usePlayer((s) => s.playCollection);
   const deletePlaylist = usePlayer((s) => s.deletePlaylist);
+  const renamePlaylist = usePlayer((s) => s.renamePlaylist);
   const toggleShuffle = usePlayer((s) => s.toggleShuffle);
   const shuffle = usePlayer((s) => s.shuffle);
   const currentId = usePlayer((s) => s.current?.id);
@@ -24,6 +25,11 @@ export default function PlaylistPage() {
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [pendingRemove, setPendingRemove] = useState<string | null>(null);
+  const [dontAsk, setDontAsk] = useState(false);
 
   const storePlaylist = playlists.find((p) => p.id === id);
 
@@ -34,7 +40,10 @@ export default function PlaylistPage() {
     api
       .playlist(id)
       .then((pl) => {
-        if (!cancelled) setPlaylist(pl);
+        if (!cancelled) {
+          setPlaylist(pl);
+          setNewName(pl.name);
+        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -53,7 +62,10 @@ export default function PlaylistPage() {
 
   // keep in sync with store when it changes (e.g. after add/remove)
   useEffect(() => {
-    if (storePlaylist) setPlaylist(storePlaylist);
+    if (storePlaylist) {
+      setPlaylist(storePlaylist);
+      setNewName(storePlaylist.name);
+    }
   }, [storePlaylist]);
 
   if (loading) {
@@ -107,7 +119,7 @@ export default function PlaylistPage() {
     void copyShare();
   };
 
-  const removeTrack = async (trackId: string) => {
+  const doRemove = async (trackId: string) => {
     setBusy(true);
     try {
       await api.removeFromPlaylist(playlist.id, trackId);
@@ -119,11 +131,36 @@ export default function PlaylistPage() {
     }
   };
 
+  const askRemove = (trackId: string) => {
+    if (localStorage.getItem("dapple.skipRemoveConfirm") === "1") {
+      void doRemove(trackId);
+      return;
+    }
+    setPendingRemove(trackId);
+    setDontAsk(false);
+  };
+
+  const confirmRemove = () => {
+    if (!pendingRemove) return;
+    if (dontAsk) localStorage.setItem("dapple.skipRemoveConfirm", "1");
+    const trackId = pendingRemove;
+    setPendingRemove(null);
+    void doRemove(trackId);
+  };
+
+  const saveRename = async () => {
+    const name = newName.trim();
+    if (!name) return;
+    const updated = await renamePlaylist(playlist.id, name);
+    if (updated) setPlaylist(updated);
+    setEditing(false);
+  };
+
   return (
     <div className="space-y-8">
       {/* hero */}
-      <header className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0f1013]">
-        <div aria-hidden className="pointer-events-none absolute inset-0">
+      <header className="relative rounded-2xl border border-white/10 bg-[#0f1013]">
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
           {playlist.tracks[0]?.artwork && (
             <img
               src={playlist.tracks[0].artwork}
@@ -150,9 +187,26 @@ export default function PlaylistPage() {
           </div>
           <div className="min-w-0 flex-1 pb-0.5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/55">Playlist</p>
-            <h1 className="mt-2 text-[28px] font-bold leading-[1.05] tracking-[-0.03em] text-white sm:text-[40px]">
-              <span className="truncate">{playlist.name}</span>
-            </h1>
+            {editing && isOwner ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  autoFocus
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void saveRename();
+                    if (e.key === "Escape") setEditing(false);
+                  }}
+                  className="min-w-0 flex-1 rounded-lg border border-white/20 bg-black/40 px-3 py-1.5 text-[24px] font-bold text-white outline-none focus:border-accent/60 sm:text-[34px]"
+                />
+                <button onClick={() => void saveRename()} className="rounded-full bg-white px-4 py-2 text-[12px] font-semibold text-ink">Save</button>
+                <button onClick={() => setEditing(false)} className="rounded-full border border-white/15 px-4 py-2 text-[12px] text-white/70">Cancel</button>
+              </div>
+            ) : (
+              <h1 className="mt-2 text-[28px] font-bold leading-[1.05] tracking-[-0.03em] text-white sm:text-[40px]">
+                <span className="truncate">{playlist.name}</span>
+              </h1>
+            )}
             <p className="mt-2.5 text-[12.5px] text-white/55">
               {playlist.tracks.length} songs{total ? ` · ${fmtLong(total)}` : ""}
             </p>
@@ -191,6 +245,54 @@ export default function PlaylistPage() {
               >
                 {copied ? <Check size={15} className="text-accent" /> : <Copy size={15} />}
               </button>
+              <div className="relative">
+                <button
+                  onClick={() => setMenuOpen((v) => !v)}
+                  aria-label="More options"
+                  aria-expanded={menuOpen}
+                  className="grid h-10 w-10 place-items-center rounded-full border border-white/15 text-white/75 transition hover:border-white/30 hover:text-white active:scale-[0.98]"
+                >
+                  <MoreHorizontal size={17} />
+                </button>
+                {menuOpen && (
+                  <div className="absolute right-0 top-11 z-20 w-48 rounded-xl border border-white/10 bg-[#18191d] p-1.5 shadow-2xl">
+                    <button
+                      onClick={() => { setMenuOpen(false); void handleShare(); }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/80 transition hover:bg-white/10"
+                    >
+                      <Share2 size={14} /> Share playlist
+                    </button>
+                    <button
+                      onClick={() => { setMenuOpen(false); void copyShare(); }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/80 transition hover:bg-white/10"
+                    >
+                      <Copy size={14} /> Copy link
+                    </button>
+                    {isOwner && (
+                      <>
+                        <div className="my-1 border-t border-white/10" />
+                        <button
+                          onClick={() => { setMenuOpen(false); setNewName(playlist.name); setEditing(true); }}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/80 transition hover:bg-white/10"
+                        >
+                          <Pencil size={14} /> Rename
+                        </button>
+                        <button
+                          onClick={() => {
+                            setMenuOpen(false);
+                            if (window.confirm(`Delete “${playlist.name}”?`)) {
+                              void deletePlaylist(playlist.id).then(() => navigate("/library"));
+                            }
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-rose-400 transition hover:bg-rose-500/10"
+                        >
+                          <Trash2 size={14} /> Delete
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
               {isOwner && (
                 <button
                   onClick={() => {
@@ -204,7 +306,6 @@ export default function PlaylistPage() {
                 </button>
               )}
             </div>
-            {copied && <p className="mt-2 text-[11.5px] text-accent">Link copied to clipboard</p>}
           </div>
         </div>
       </header>
@@ -235,10 +336,11 @@ export default function PlaylistPage() {
                   </span>
                 </button>
                 <span className="text-[11px] tabular-nums text-mute">{fmtTime(t.duration)}</span>
+                <TrackOptionsMenuButton track={t} queue={playlist.tracks} index={i} compact className="shrink-0" />
                 {isOwner && (
                   <button
                     disabled={busy}
-                    onClick={() => void removeTrack(t.id)}
+                    onClick={() => askRemove(t.id)}
                     className="grid h-8 w-8 place-items-center rounded-full text-mute opacity-0 transition hover:bg-white/10 hover:text-white group-hover:opacity-100"
                     aria-label="Remove from playlist"
                   >
@@ -249,6 +351,46 @@ export default function PlaylistPage() {
             ))}
           </div>
         </section>
+      )}
+
+      {pendingRemove && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/70 px-4 backdrop-blur-sm"
+          onClick={() => setPendingRemove(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#15161a] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[15px] font-semibold text-white">Remove from playlist?</h3>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-white/60">
+              Remove “{playlist.tracks.find((t) => t.id === pendingRemove)?.title ?? "this track"}” from {playlist.name}?
+            </p>
+            <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-[12px] text-white/65">
+              <input
+                type="checkbox"
+                checked={dontAsk}
+                onChange={(e) => setDontAsk(e.target.checked)}
+                className="h-3.5 w-3.5 accent-white"
+              />
+              Don't ask me next time
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setPendingRemove(null)}
+                className="rounded-full border border-white/15 px-4 py-2 text-[12.5px] text-white/70 transition hover:border-white/30"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmRemove}
+                className="rounded-full bg-rose-500 px-4 py-2 text-[12.5px] font-semibold text-white transition hover:bg-rose-400"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -22,6 +22,11 @@ const isLocalHost =
 
 const API_BASE = isLocalHost ? "" : configuredBase;
 
+/** Old long ids still resolve to their new short share ids. */
+const LEGACY_PLAYLIST_IDS: Record<string, string> = {
+  "aa25684e-e05b-42cb-a427-bd1137490937": "QLfFg8PWTZCME9n5Cs5sft",
+};
+
 type HomeData = {
   sections: { id: string; title: string; tracks: Track[] }[];
   playlists: Collection[];
@@ -90,9 +95,15 @@ export const api = {
     json<{ ok: true }>(`/api/favorites/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   playlists: () => json<Playlist[]>("/api/playlists"),
-  playlist: (id: string) => json<Playlist>(`/api/playlists/${encodeURIComponent(id)}`),
+  playlist: (id: string) =>
+    json<Playlist>(`/api/playlists/${encodeURIComponent(LEGACY_PLAYLIST_IDS[id] ?? id)}`),
   createPlaylist: (name: string) =>
     json<Playlist>("/api/playlists", { method: "POST", body: JSON.stringify({ name }) }),
+  renamePlaylist: (id: string, name: string) =>
+    json<Playlist>(`/api/playlists/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
   deletePlaylist: (id: string) =>
     json<{ ok: true }>(`/api/playlists/${encodeURIComponent(id)}`, { method: "DELETE" }),
   addToPlaylist: (id: string, t: Track) =>

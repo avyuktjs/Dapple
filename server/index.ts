@@ -13,6 +13,7 @@ import { favorites, history, playlists } from "./db.ts";
 import { lyricsFor } from "./lyrics.ts";
 import { detectLanguage } from "./langdetect.ts";
 import { getActor, getClerkUserId } from "./clerk.ts";
+import { shortId } from "./ids.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
@@ -1045,7 +1046,7 @@ app.get<{ Params: Id }>("/api/playlists/:id", async (req, reply) => {
 app.post<{ Body: { name: string } }>("/api/playlists", async (req, reply) => {
   const actor = await getActor(req);
   if (!actor.canMutate) return reply.code(401).send({ error: "sign_in_required" });
-  const id = crypto.randomUUID();
+  const id = shortId();
   await playlists.create(id, req.body.name?.trim() || "New playlist", actor.uid);
   const pl = await playlists.get(id);
   return pl ? { ...pl, editable: true } : null;

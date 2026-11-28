@@ -383,6 +383,7 @@ export function TrackOptionsMenuButton({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const playNext = usePlayer((s) => (s as any).playNext);
   const addToQueue = usePlayer((s) => (s as any).addToQueue ?? (s as any).queueTrack);
   const enqueue = usePlayer((s) => (s as any).enqueue);
@@ -411,7 +412,7 @@ export function TrackOptionsMenuButton({
         aria-label="More options"
         aria-expanded={open}
       >
-        <MoreHorizontal size={compact ? 16 : 18} />
+        {copied ? <Check size={compact ? 15 : 17} className="text-accent" /> : <MoreHorizontal size={compact ? 16 : 18} />}
       </button>
       {open && (
         <TrackOptionsMenu
@@ -426,6 +427,10 @@ export function TrackOptionsMenuButton({
             return createPlaylist(name);
           }}
           onNotify={notify}
+          onCopied={() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1800);
+          }}
           onNavigate={navigate}
         />
       )}
@@ -442,6 +447,7 @@ function TrackOptionsMenu({
   onAddToPlaylist,
   onCreatePlaylist,
   onNotify,
+  onCopied,
   onNavigate,
 }: {
   track: Track;
@@ -452,6 +458,7 @@ function TrackOptionsMenu({
   onAddToPlaylist: (playlistId: string) => void;
   onCreatePlaylist: (name: string) => Promise<{ id: string; name: string } | undefined>;
   onNotify: (msg: string) => void;
+  onCopied?: () => void;
   onNavigate: (path: string) => void;
 }) {
   const [showPlaylists, setShowPlaylists] = useState(false);
@@ -543,7 +550,7 @@ function TrackOptionsMenu({
         </button>
       )}
       {(artistHref || albumHref) && <div className="my-1 h-px bg-white/8" />}
-      <button className={item} role="menuitem" onClick={() => { const raw = track.id.split(":").pop() || track.id; const url = `${window.location.origin}/player/${encodeURIComponent(raw)}`; (navigator.clipboard?.writeText(url) ?? Promise.reject()).then(() => onNotify("Link copied")).catch(() => { const ta = document.createElement("textarea"); ta.value = url; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); onNotify("Link copied"); } finally { ta.remove(); } }); onClose(); }}>
+      <button className={item} role="menuitem" onClick={() => { const raw = track.id.split(":").pop() || track.id; const url = `${window.location.origin}/player/${encodeURIComponent(raw)}`; (navigator.clipboard?.writeText(url) ?? Promise.reject()).then(() => onCopied?.()).catch(() => { const ta = document.createElement("textarea"); ta.value = url; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); onCopied?.(); } finally { ta.remove(); } }); onClose(); }}>
         <Share2 size={15} className={icon} /> Copy share link
       </button>
       <button className={item} role="menuitem" onClick={() => { void downloadTrack(track); onClose(); }}>

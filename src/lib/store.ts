@@ -206,6 +206,7 @@ interface State {
   toggleFavorite: (t: Track) => Promise<void>;
   isFavorite: (id: string) => boolean;
   createPlaylist: (name: string) => Promise<Playlist | undefined>;
+  renamePlaylist: (id: string, name: string) => Promise<Playlist | undefined>;
   deletePlaylist: (id: string) => Promise<void>;
   addToPlaylist: (playlistId: string, t: Track) => Promise<void>;
   download: (t: Track) => Promise<void>;
@@ -957,6 +958,19 @@ export const usePlayer = create<State>((set, get) => {
       } catch (err) {
         console.warn(err);
         get().notify("Couldn't create playlist");
+        return undefined;
+      }
+    },
+
+    renamePlaylist: async (id, name) => {
+      try {
+        const updated = await api.renamePlaylist(id, name);
+        set((s) => ({ playlists: s.playlists.map((p) => (p.id === id ? updated : p)) }));
+        get().notify("Playlist renamed");
+        return updated;
+      } catch (err) {
+        console.warn(err);
+        get().notify("Couldn't rename playlist");
         return undefined;
       }
     },
