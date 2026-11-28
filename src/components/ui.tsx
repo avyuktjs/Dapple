@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { Link, useNavigate } from "react-router-dom";
 import { Play, MoreHorizontal, Heart, ListPlus, ListMusic, Plus, Check, Download, ChevronRight, ChevronLeft, Disc3, Mic2, Share2 } from "lucide-react";
 import { Show, useAuth, useClerk } from "capacitor-clerk";
@@ -566,7 +567,7 @@ export function TrackRow(props: any) {
   const onPlay: () => void = props.onPlay;
   const queue: Track[] | undefined = props.queue;
   const compact: boolean = !!props.compact;
-  const { current, playing } = usePlayer();
+  const { current, playing } = usePlayer(useShallow((s) => ({ current: s.current, playing: s.playing })));
   const active = current?.id === t.id;
   const rowQueue = queue ?? [t];
   return (

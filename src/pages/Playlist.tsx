@@ -181,9 +181,13 @@ export default function PlaylistPage() {
 
         <div className="relative flex flex-col gap-5 px-5 pb-6 pt-14 sm:flex-row sm:items-end sm:gap-7 sm:px-7 sm:pb-7 sm:pt-16">
           <div className="grid h-32 w-32 shrink-0 grid-cols-2 gap-0.5 overflow-hidden rounded-xl ring-1 ring-white/10 shadow-[0_16px_40px_-20px_rgba(0,0,0,0.9)] sm:h-44 sm:w-44">
-            {[0, 1, 2, 3].map((k) => (
-              <Artwork key={k} src={playlist.tracks[k]?.artwork} alt="" rounded="rounded-sm" className="h-full w-full" />
-            ))}
+            {playlist.artwork ? (
+              <img src={playlist.artwork} alt={playlist.name} className="col-span-2 row-span-2 h-full w-full object-cover" />
+            ) : (
+              [0, 1, 2, 3].map((k) => (
+                <Artwork key={k} src={playlist.tracks[k]?.artwork} alt="" rounded="rounded-sm" className="h-full w-full" />
+              ))
+            )}
           </div>
           <div className="min-w-0 flex-1 pb-0.5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/55">Playlist</p>

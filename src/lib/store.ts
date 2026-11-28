@@ -2,6 +2,9 @@ import { create } from "zustand";
 import type { Lyrics, Playlist, Track } from "../../shared/types";
 import { api, streamUrl } from "./api";
 
+let lastHistoryTrack = "";
+let lastHistoryAt = 0;
+
 /** Normalise a title for duplicate detection (same song, re-uploads, feat. chaos). */
 const normTitle = (value?: string): string =>
   (value ?? "")
@@ -168,7 +171,11 @@ interface State {
   favorites: Track[];
   playlists: Playlist[];
   history: { track: Track; playedAt: number }[];
+  /** Bumped when the library loads so taste shelves rebuild from synced data. */
+  libraryVersion: number;
   downloaded: string[];
+  batterySaver: boolean;
+  setBatterySaver: (v: boolean) => void;
 
   room: { code: string; role: "host" | "guest"; peers: number } | null;
   /** Index in `queue` where the autoplay-appended section starts; null when the queue is all explicit. */
@@ -205,7 +212,7 @@ interface State {
   loadLibrary: () => Promise<void>;
   toggleFavorite: (t: Track) => Promise<void>;
   isFavorite: (id: string) => boolean;
-  createPlaylist: (name: string) => Promise<Playlist | undefined>;
+  createPlaylist: (name: string, artwork?: string) => Promise<Playlist | undefined>;
   renamePlaylist: (id: string, name: string) => Promise<Playlist | undefined>;
   deletePlaylist: (id: string) => Promise<void>;
   addToPlaylist: (playlistId: string, t: Track) => Promise<void>;
@@ -225,6 +232,8 @@ let advancingAutoplay = false;
 let loadSeq = 0;
 /** Same for lyrics — two fetches (load + tab open) can race on track change. */
 let lyricsSeq = 0;
+/** Set once the store's ticker callback exists (the audio element is created earlier). */
+let onPlayTick: (() => void) | null = null;
 
 function audio(): HTMLAudioElement {
   if (!el) {
@@ -233,6 +242,10 @@ function audio(): HTMLAudioElement {
     el.style.display = "none";
     if (typeof document !== "undefined") document.body.appendChild(el);
     el.preload = "auto";
+    // Keep the ticker aligned with actual playback, including pauses triggered
+    // outside our toggle (media keys, system audio focus, sleep timer).
+    el.addEventListener("pause", () => { if (!loadingNewSrc) stopTicker(); });
+    el.addEventListener("play", () => { if (!document.hidden) onPlayTick?.(); });
   }
   return el;
 }
@@ -247,9 +260,10 @@ function fadeTo(target: number): void {
 
 function startTicker(set: () => void): void {
   if (tick) window.clearInterval(tick);
+  // 2 Hz is enough for a progress bar and halves React re-renders vs 250ms.
   tick = window.setInterval(() => {
-    if (el) set();
-  }, 250);
+    if (el && !document.hidden) set();
+  }, 500);
 }
 
 function stopTicker(): void {
@@ -365,12 +379,17 @@ export const usePlayer = create<State>((set, get) => {
     return Math.min(1, Math.max(0, v));
   };
 
-  const tickerCb = () => {
+  function tickerCb() {
     const a = audio();
     if (!a) return;
-    const patch: Partial<State> = { position: a.currentTime };
-    if (Number.isFinite(a.duration) && a.duration > 0) patch.duration = a.duration;
-    set(patch as State);
+    const previous = usePlayer.getState().position;
+    // Skip redundant store writes (every write re-renders all player subscribers),
+    // but still run the end-of-track checks below.
+    if (Math.abs(a.currentTime - previous) >= 0.4) {
+      const patch: Partial<State> = { position: a.currentTime };
+      if (Number.isFinite(a.duration) && a.duration > 0) patch.duration = a.duration;
+      set(patch as State);
+    }
 
     // Advance when track naturally ends
     if (a.ended && !loadingNewSrc && !advancingAutoplay) {
@@ -468,13 +487,19 @@ export const usePlayer = create<State>((set, get) => {
       if (lfNowPlayingPref()) {
         void api.lastfmNowPlaying({ artist: track.artist, title: track.title, album: track.album ?? undefined, duration: track.duration }).catch(() => {});
       }
-      // Recent plays live in the browser (localStorage) — this device decides its own list.
+      // Recent plays stay on this device and also sync to the signed-in account.
       set((s) => {
         const filtered = s.history.filter((h) => h.track.id !== track.id);
         const next = [{ track, playedAt: Date.now() }, ...filtered].slice(0, 60);
         LS.set("history", next);
         return { history: next };
       });
+      // One request per new track, not per play/pause or resume.
+      if (track.id !== lastHistoryTrack || Date.now() - lastHistoryAt > 30_000) {
+        lastHistoryTrack = track.id;
+        lastHistoryAt = Date.now();
+        void api.addHistory(track).catch(() => {});
+      }
       const lseq = ++lyricsSeq;
       void api
         .lyrics(track)
@@ -511,6 +536,8 @@ export const usePlayer = create<State>((set, get) => {
       console.warn(err);
     }
   };
+
+  onPlayTick = () => startTicker(tickerCb);
 
   return {
     current: null,
@@ -549,7 +576,15 @@ export const usePlayer = create<State>((set, get) => {
     favorites: [],
     playlists: [],
     history: LS.get<{ track: Track; playedAt: number }[]>("history", []),
+    libraryVersion: 0,
     downloaded: LS.get<string[]>("downloaded", []),
+    batterySaver: LS.get<boolean>("batterySaver", false),
+    setBatterySaver: (v) => {
+      LS.set("batterySaver", v);
+      if (typeof document !== "undefined") document.body.classList.toggle("battery-saver", v);
+      set({ batterySaver: v });
+      get().notify(v ? "Battery saver on" : "Battery saver off");
+    },
     room: null,
     autoplayFrom: null,
 
@@ -591,6 +626,7 @@ export const usePlayer = create<State>((set, get) => {
           });
       } else {
         a.pause();
+        stopTicker();
         set({ playing: false });
         document.title = "Dapple Music";
         pushDiscordPresence({ track: current, position: a.currentTime, duration: a.duration || current.duration || 0, playing: false });
@@ -925,12 +961,37 @@ export const usePlayer = create<State>((set, get) => {
     },
 
     loadLibrary: async () => {
-      const [favorites, playlists] = await Promise.all([
+      const [favorites, playlists, serverHistory] = await Promise.all([
         api.favorites().catch(() => []),
         api.playlists().catch(() => []),
+        api.history().catch(() => []),
       ]);
-      // No server fallback for history — this browser owns its recently-played list.
-      set({ favorites, playlists });
+      const local = LS.get<{ track: Track; playedAt: number }[]>("history", []);
+      let history = local;
+      let merged = false;
+      if (serverHistory.length) {
+        const byId = new Map<string, { track: Track; playedAt: number }>();
+        for (const h of [...local, ...serverHistory]) {
+          const prev = byId.get(h.track.id);
+          if (!prev || h.playedAt > prev.playedAt) byId.set(h.track.id, h);
+        }
+        history = [...byId.values()].sort((a, b) => b.playedAt - a.playedAt).slice(0, 60);
+        LS.set("history", history);
+        merged = true;
+      }
+      // Move plays already on this device into the account. The server dedupes,
+      // so this is safe on every load (and a no-op while signed out).
+      if (local.length) void api.addHistoryBulk(local.slice(0, 60)).catch(() => {});
+      if (merged) {
+        // Rebuild the taste shelves from freshly synced history.
+        try {
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key?.startsWith("dapple:taste:")) localStorage.removeItem(key);
+          }
+        } catch { /* storage unavailable */ }
+      }
+      set((s) => ({ favorites, playlists, history, libraryVersion: s.libraryVersion + 1 }));
     },
 
     toggleFavorite: async (t) => {
@@ -948,9 +1009,9 @@ export const usePlayer = create<State>((set, get) => {
 
     isFavorite: (id) => get().favorites.some((f) => f.id === id),
 
-    createPlaylist: async (name) => {
+    createPlaylist: async (name, artwork) => {
       try {
-        const pl = await api.createPlaylist(name);
+        const pl = await api.createPlaylist(name, artwork);
         if (!pl?.id) throw new Error("invalid_playlist");
         set((s) => ({ playlists: [pl, ...s.playlists.filter((p) => p.id !== pl.id)] }));
         get().notify("Playlist created");

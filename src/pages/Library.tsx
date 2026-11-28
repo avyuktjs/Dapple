@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { Link, useSearchParams } from "react-router-dom";
-import { Heart, History, ListMusic, Plus, Trash2, Download, Play, MoreHorizontal, Pencil, Copy, Check, Link2 } from "lucide-react";
+import { Heart, History, ListMusic, Plus, Trash2, Download, Play, MoreHorizontal, Pencil, Copy, Check, Link2, X, Image } from "lucide-react";
 import { useAuth, useClerk } from "capacitor-clerk";
 import { usePlayer } from "../lib/store";
 import { Artwork, Empty, TrackRow } from "../components/ui";
@@ -32,8 +33,21 @@ export default function LibraryPage() {
     createPlaylist,
     renamePlaylist,
     deletePlaylist,
-  } = usePlayer();
-  const [newName, setNewName] = useState("");
+  } = usePlayer(useShallow((s) => ({
+    playlists: s.playlists,
+    favorites: s.favorites,
+    history: s.history,
+    downloaded: s.downloaded,
+    play: s.play,
+    playCollection: s.playCollection,
+    createPlaylist: s.createPlaylist,
+    renamePlaylist: s.renamePlaylist,
+    deletePlaylist: s.deletePlaylist,
+  })));
+  const [showCreate, setShowCreate] = useState(false);
+  const [createName, setCreateName] = useState("");
+  const [createArtwork, setCreateArtwork] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<import("../../shared/types").Playlist | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -71,12 +85,22 @@ export default function LibraryPage() {
     { id: "downloads", label: "Downloads", icon: <Download size={14} /> },
   ];
 
-  const create = () => {
-    const name = newName.trim();
+  const create = async () => {
+    const name = createName.trim();
     if (!name || !requireAuth()) return;
-    void createPlaylist(name);
-    setNewName("");
+    await createPlaylist(name, createArtwork.trim() || undefined);
+    setCreateName("");
+    setCreateArtwork("");
+    setShowCreate(false);
   };
+
+  const coverChoices = useMemo(() => {
+    const seen = new Set<string>();
+    return [...favorites, ...history.map((h) => h.track)]
+      .map((t) => t.artwork)
+      .filter((a): a is string => !!a && !seen.has(a) && !!seen.add(a))
+      .slice(0, 12);
+  }, [favorites, history]);
 
   const saveRename = async (id: string) => {
     const name = editName.trim();
@@ -145,119 +169,100 @@ export default function LibraryPage() {
 
       {tab === "playlists" && (
         <div className="space-y-3">
-          <div className="flex gap-2 rounded-xl border border-line/60 bg-white/[0.02] p-2">
-            <input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") create(); }}
-              placeholder="Give your new playlist a name…"
-              className="min-w-0 flex-1 bg-transparent px-2 text-[13px] outline-none placeholder:text-mute-2"
-            />
+          <div className="flex justify-end gap-2">
             <button
               onClick={() => setShowImport(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-[12.5px] font-medium text-white/80 transition hover:border-accent/50 hover:text-white"
-              title="Import a Spotify or YouTube Music playlist"
             >
               <Link2 size={14} /> Import
             </button>
             <button
-              onClick={create}
+              onClick={() => setShowCreate(true)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-[12.5px] font-semibold text-ink transition hover:bg-accent-2"
             >
-              <Plus size={15} /> Create
+              <Plus size={15} /> New playlist
             </button>
           </div>
 
           {playlists.length === 0 ? (
             <Empty title="No playlists yet" hint="Group your tracks for a mood, a drive, or a workout." />
           ) : (
-            <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
               {playlists.map((pl) => (
-                <div
-                  key={pl.id}
-                  className="group flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-2.5 transition hover:border-white/15 hover:bg-white/[0.05]"
-                >
-                  <Link to={`/playlist/${pl.id}`} className="relative h-12 w-12 shrink-0">
-                    <div className="grid h-full w-full grid-cols-2 gap-0.5 overflow-hidden rounded-lg">
-                      {[0, 1, 2, 3].map((k) => (
-                        <Artwork key={k} src={pl.tracks[k]?.artwork} alt="" rounded="rounded-sm" className="h-full w-full" />
-                      ))}
-                    </div>
+                <div key={pl.id} className="group relative rounded-xl border border-white/5 bg-white/[0.02] p-2 transition hover:border-white/15 hover:bg-white/[0.05]">
+                  <Link to={`/playlist/${pl.id}`} className="relative block aspect-square overflow-hidden rounded-lg">
+                    {pl.artwork ? (
+                      <Artwork src={pl.artwork} alt={pl.name} className="h-full w-full" rounded="rounded-none" />
+                    ) : (
+                      <div className="grid h-full w-full grid-cols-2 gap-0.5">
+                        {[0, 1, 2, 3].map((k) => (
+                          <Artwork key={k} src={pl.tracks[k]?.artwork} alt="" rounded="rounded-sm" className="h-full w-full" />
+                        ))}
+                      </div>
+                    )}
                     <button
                       onClick={(e) => { e.preventDefault(); void playCollection(pl.tracks, 0); }}
                       aria-label={`Play ${pl.name}`}
-                      className="absolute inset-0 grid place-items-center rounded-lg bg-black/65 opacity-0 transition group-hover:opacity-100"
+                      className="absolute bottom-2 right-2 grid h-10 w-10 place-items-center rounded-full bg-white text-black opacity-0 shadow-xl transition group-hover:opacity-100 disabled:opacity-30"
+                      disabled={!pl.tracks.length}
                     >
                       <Play size={16} fill="currentColor" />
                     </button>
                   </Link>
 
-                  <div className="min-w-0 flex-1">
-                    {editingId === pl.id ? (
-                      <input
-                        autoFocus
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") void saveRename(pl.id);
-                          if (e.key === "Escape") setEditingId(null);
-                        }}
-                        onBlur={() => void saveRename(pl.id)}
-                        className="w-full rounded-md border border-accent/50 bg-black/30 px-2 py-1 text-[13px] outline-none"
-                      />
-                    ) : (
-                      <>
-                        <Link to={`/playlist/${pl.id}`} className="block truncate text-[13px] font-medium transition hover:text-accent">
-                          {pl.name}
-                        </Link>
-                        <p className="text-[11px] text-mute">Playlist · {pl.tracks.length} songs</p>
-                      </>
-                    )}
-                  </div>
-
-                  <button
-                    onClick={() => void playCollection(pl.tracks, 0)}
-                    disabled={!pl.tracks.length}
-                    aria-label={`Play ${pl.name}`}
-                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/15 text-white/70 opacity-0 transition hover:border-white/40 hover:text-white group-hover:opacity-100 disabled:opacity-30"
-                  >
-                    <Play size={13} fill="currentColor" />
-                  </button>
-
-                  <div className="relative shrink-0">
-                    <button
-                      onClick={() => setMenuFor(menuFor === pl.id ? null : pl.id)}
-                      aria-label="More options"
-                      className="grid h-8 w-8 place-items-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white"
-                    >
-                      {copiedId === pl.id ? <Check size={16} className="text-accent" /> : <MoreHorizontal size={16} />}
-                    </button>
-                    {menuFor === pl.id && (
-                      <div className="absolute right-0 top-9 z-20 w-44 rounded-xl border border-white/10 bg-[#18191d] p-1.5 shadow-2xl">
-                        <button
-                          onClick={() => { setMenuFor(null); setEditingId(pl.id); setEditName(pl.name); }}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/80 hover:bg-white/10"
-                        >
-                          <Pencil size={14} /> Rename
-                        </button>
-                        <button
-                          onClick={() => void copyLink(pl.id)}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/80 hover:bg-white/10"
-                        >
-                          <Copy size={14} /> Copy link
-                        </button>
-                        <div className="my-1 border-t border-white/10" />
-                        <button
-                          onClick={() => {
-                            setMenuFor(null);
-                            if (window.confirm(`Delete “${pl.name}”?`)) void deletePlaylist(pl.id);
+                  <div className="mt-2 flex items-start gap-1">
+                    <div className="min-w-0 flex-1">
+                      {editingId === pl.id ? (
+                        <input
+                          autoFocus
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveRename(pl.id);
+                            if (e.key === "Escape") setEditingId(null);
                           }}
-                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-rose-400 hover:bg-rose-500/10"
-                        >
-                          <Trash2 size={14} /> Delete
-                        </button>
-                      </div>
-                    )}
+                          onBlur={() => void saveRename(pl.id)}
+                          className="w-full rounded-md border border-accent/50 bg-black/30 px-2 py-1 text-[13px] outline-none"
+                        />
+                      ) : (
+                        <>
+                          <Link to={`/playlist/${pl.id}`} className="block truncate text-[13px] font-medium transition hover:text-accent">{pl.name}</Link>
+                          <p className="text-[11px] text-mute">Playlist · {pl.tracks.length} songs</p>
+                        </>
+                      )}
+                    </div>
+                    <div className="relative shrink-0">
+                      <button
+                        onClick={() => setMenuFor(menuFor === pl.id ? null : pl.id)}
+                        aria-label="More options"
+                        className="grid h-8 w-8 place-items-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white"
+                      >
+                        {copiedId === pl.id ? <Check size={16} className="text-accent" /> : <MoreHorizontal size={16} />}
+                      </button>
+                      {menuFor === pl.id && (
+                        <div className="absolute right-0 top-9 z-20 w-44 rounded-xl border border-white/10 bg-[#18191d] p-1.5 shadow-2xl">
+                          <button
+                            onClick={() => { setMenuFor(null); setEditingId(pl.id); setEditName(pl.name); }}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/80 hover:bg-white/10"
+                          >
+                            <Pencil size={14} /> Rename
+                          </button>
+                          <button
+                            onClick={() => void copyLink(pl.id)}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-white/80 hover:bg-white/10"
+                          >
+                            <Copy size={14} /> Copy link
+                          </button>
+                          <div className="my-1 border-t border-white/10" />
+                          <button
+                            onClick={() => { setMenuFor(null); setDeleteTarget(pl); }}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[12.5px] text-rose-400 hover:bg-rose-500/10"
+                          >
+                            <Trash2 size={14} /> Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -271,6 +276,88 @@ export default function LibraryPage() {
       {tab === "downloads" && renderTracks(downloadedTracks, "No downloaded tracks yet", "Tap ⋯ on a track and choose Download to keep a copy.")}
 
       {showImport && <ImportPlaylist onClose={() => setShowImport(false)} />}
+
+      {showCreate && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#101013] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-[17px] font-semibold text-white">New playlist</h2>
+                <p className="mt-1 text-[12px] text-mute">Give it a name and, if you like, a cover.</p>
+              </div>
+              <button onClick={() => setShowCreate(false)} className="grid h-8 w-8 place-items-center rounded-full text-mute transition hover:bg-white/10 hover:text-white" aria-label="Close">
+                <X size={17} />
+              </button>
+            </div>
+
+            <label className="mt-4 block text-[11px] font-semibold uppercase tracking-wider text-white/45">Name</label>
+            <input
+              autoFocus
+              value={createName}
+              onChange={(e) => setCreateName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void create(); }}
+              placeholder="My playlist"
+              className="mt-1.5 w-full rounded-xl border border-line bg-ink-2/70 px-3 py-2.5 text-[13px] text-white outline-none placeholder:text-mute-2 focus:border-accent/50"
+            />
+
+            <label className="mt-4 block text-[11px] font-semibold uppercase tracking-wider text-white/45">Cover image (optional)</label>
+            <div className="mt-1.5 flex items-center gap-3">
+              <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-white/5">
+                {createArtwork ? <img src={createArtwork} alt="Cover preview" className="h-full w-full object-cover" /> : <div className="grid h-full w-full place-items-center text-mute-2"><Image size={22} /></div>}
+              </div>
+              <input
+                value={createArtwork}
+                onChange={(e) => setCreateArtwork(e.target.value)}
+                placeholder="Paste an image URL…"
+                className="min-w-0 flex-1 rounded-xl border border-line bg-ink-2/70 px-3 py-2.5 text-[13px] text-white outline-none placeholder:text-mute-2 focus:border-accent/50"
+              />
+            </div>
+
+            {coverChoices.length > 0 && (
+              <>
+                <p className="mt-4 text-[11px] text-mute">Or pick a song cover</p>
+                <div className="mt-2 flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                  {coverChoices.map((art) => (
+                    <button
+                      key={art}
+                      onClick={() => setCreateArtwork(art)}
+                      className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg ring-2 transition ${createArtwork === art ? "ring-accent" : "ring-transparent hover:ring-white/30"}`}
+                      aria-label="Use this cover"
+                    >
+                      <img src={art} alt="" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setShowCreate(false)} className="rounded-lg border border-line px-4 py-2 text-[12.5px] text-white/70 transition hover:text-white">Cancel</button>
+              <button onClick={() => void create()} disabled={!createName.trim()} className="rounded-lg bg-accent px-5 py-2 text-[12.5px] font-semibold text-ink transition hover:bg-accent-2 disabled:opacity-40">Create</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#101013] p-5 shadow-2xl">
+            <h2 className="text-[17px] font-semibold text-white">Delete playlist?</h2>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
+              “{deleteTarget.name}” and its {deleteTarget.tracks.length} songs will be removed from your library. This can’t be undone.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setDeleteTarget(null)} className="rounded-lg border border-line px-4 py-2 text-[12.5px] text-white/70 transition hover:text-white">No, keep it</button>
+              <button
+                onClick={() => { const id = deleteTarget.id; setDeleteTarget(null); void deletePlaylist(id); }}
+                className="rounded-lg bg-rose-500 px-4 py-2 text-[12.5px] font-semibold text-white transition hover:bg-rose-400"
+              >
+                Yes, delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Show, useAuth, useClerk, useUser } from "capacitor-clerk";
@@ -25,6 +25,26 @@ const nav = [
 ];
 
 const isNative = Capacitor.isNativePlatform();
+
+function OfflineBadge() {
+  const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && !navigator.onLine);
+  useEffect(() => {
+    const on = () => setOffline(false);
+    const off = () => setOffline(true);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  if (!offline) return null;
+  return (
+    <div className="fixed bottom-24 right-4 z-[70] rounded-full border border-white/10 bg-black/80 px-3 py-1.5 text-[11px] text-white/75 backdrop-blur md:bottom-6 md:right-6">
+      Offline · playing saved music
+    </div>
+  );
+}
 
 function AuthCornerInner({ className = "" }: { className?: string }) {
   const { openSignIn, openUserProfile } = useClerk();
@@ -124,6 +144,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-full">
+      <OfflineBadge />
       {CLERK_ENABLED && !clerkFailed() ? <AuthTokenSync /> : null}
       <aside className="side-rail fixed inset-y-0 left-0 z-30 hidden w-[78px] flex-col items-center py-4 md:flex">
         <button onClick={() => navigate("/")} className="group relative mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-2xl ring-1 ring-white/10 transition hover:ring-white/25" aria-label="Dapple Music home">

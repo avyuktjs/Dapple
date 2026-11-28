@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -878,7 +879,7 @@ function MoreButton({ className, size = 18 }: { className?: string; size?: numbe
    "blur cascade" toward the bottom (see .np-ambient in index.css).
    `immersive` shows the sharp cover on top; otherwise just the glow.
    ───────────────────────────────────────────────────────── */
-function AmbientBackground({
+const AmbientBackground = React.memo(function AmbientBackground({
   artwork,
   immersive = false,
 }: {
@@ -915,8 +916,6 @@ function AmbientBackground({
       <div className="np-ambient__vignette" />
       <div className="np-blur-cascade">
         {layer("np-blur-cascade__layer np-blur-cascade__layer--soft")}
-        {layer("np-blur-cascade__layer np-blur-cascade__layer--medium")}
-        {layer("np-blur-cascade__layer np-blur-cascade__layer--strong")}
         {layer("np-blur-cascade__layer np-blur-cascade__layer--deep")}
         <div className="np-blur-cascade__bottom">
           <div
@@ -927,7 +926,7 @@ function AmbientBackground({
       </div>
     </div>
   );
-}
+});
 
 /* ─────────────────────────────────────────────────────────
    MOBILE player
@@ -943,7 +942,15 @@ function MobilePlayer() {
     queue, index,
     shuffle, repeat, toggleShuffle, cycleRepeat,
     volume, muted, setVolume, toggleMute,
-  } = usePlayer();
+  } = usePlayer(useShallow((s) => ({
+    current: s.current, playing: s.playing, position: s.position, duration: s.duration,
+    setShowNowPlaying: s.setShowNowPlaying, seek: s.seek, toggle: s.toggle, next: s.next, prev: s.prev,
+    lyrics: s.lyrics, lyricsLoading: s.lyricsLoading, loadLyrics: s.loadLyrics,
+    favorites: s.favorites, toggleFavorite: s.toggleFavorite,
+    queue: s.queue, index: s.index,
+    shuffle: s.shuffle, repeat: s.repeat, toggleShuffle: s.toggleShuffle, cycleRepeat: s.cycleRepeat,
+    volume: s.volume, muted: s.muted, setVolume: s.setVolume, toggleMute: s.toggleMute,
+  })));
 
   const [tab, setTab] = useState<MobileTab>("player");
   const dismiss = useCallback(() => setShowNowPlaying(false), [setShowNowPlaying]);
@@ -1167,7 +1174,15 @@ function DesktopPlayer() {
     favorites, toggleFavorite, toggleShuffle, cycleRepeat, shuffle, repeat,
     volume, setVolume, muted, toggleMute,
     queue, index,
-  } = usePlayer();
+  } = usePlayer(useShallow((s) => ({
+    current: s.current, playing: s.playing, position: s.position, duration: s.duration,
+    setShowNowPlaying: s.setShowNowPlaying, seek: s.seek, toggle: s.toggle, next: s.next, prev: s.prev,
+    lyrics: s.lyrics, lyricsLoading: s.lyricsLoading,
+    favorites: s.favorites, toggleFavorite: s.toggleFavorite,
+    toggleShuffle: s.toggleShuffle, cycleRepeat: s.cycleRepeat, shuffle: s.shuffle, repeat: s.repeat,
+    volume: s.volume, setVolume: s.setVolume, muted: s.muted, toggleMute: s.toggleMute,
+    queue: s.queue, index: s.index,
+  })));
 
   const [view, setView] = useState<DesktopView | null>(null);
   const dismiss = useCallback(() => setShowNowPlaying(false), [setShowNowPlaying]);
@@ -1426,7 +1441,7 @@ function DesktopPlayer() {
    Root
 ───────────────────────────────────────────────────────── */
 export function NowPlaying() {
-  const { showNowPlaying, current } = usePlayer();
+  const { showNowPlaying, current } = usePlayer(useShallow((s) => ({ showNowPlaying: s.showNowPlaying, current: s.current })));
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 768
   );

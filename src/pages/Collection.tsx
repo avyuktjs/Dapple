@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useNavigate, useParams } from "react-router-dom";
 import { Play, Shuffle, ArrowLeft } from "lucide-react";
 import type { Collection, CollectionDetail } from "../../shared/types";
@@ -15,7 +16,12 @@ export default function CollectionPage() {
   const [data, setData] = useState<CollectionDetail | null>(null);
   const [error, setError] = useState(false);
   const [showAllTracks, setShowAllTracks] = useState(false);
-  const { play, playCollection, toggleShuffle, shuffle } = usePlayer();
+  const { play, playCollection, toggleShuffle, shuffle } = usePlayer(useShallow((s) => ({
+    play: s.play,
+    playCollection: s.playCollection,
+    toggleShuffle: s.toggleShuffle,
+    shuffle: s.shuffle,
+  })));
   const navigate = useNavigate();
 
   useEffect(() => {

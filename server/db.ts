@@ -59,11 +59,13 @@ if (!hasTable("playlists")) {
       id         TEXT PRIMARY KEY,
       name       TEXT NOT NULL,
       created_at INTEGER NOT NULL,
-      user_id    TEXT NOT NULL DEFAULT 'anon'
+      user_id    TEXT NOT NULL DEFAULT 'anon',
+      artwork    TEXT
     );
   `);
 } else {
   addColumn("playlists", "user_id", "TEXT NOT NULL DEFAULT 'anon'");
+  addColumn("playlists", "artwork", "TEXT");
 }
 if (!hasTable("playlist_items")) {
   db.exec(`
@@ -107,11 +109,11 @@ const q = {
   favDel: db.prepare("DELETE FROM favorites WHERE user_id = ? AND track_id = ?"),
   favHas: db.prepare("SELECT 1 FROM favorites WHERE user_id = ? AND track_id = ?"),
 
-  plList: db.prepare("SELECT id, name, created_at, user_id FROM playlists WHERE user_id = ? ORDER BY created_at DESC"),
-  plGet: db.prepare("SELECT id, name, created_at, user_id FROM playlists WHERE id = ?"),
-  plAdd: db.prepare("INSERT INTO playlists (id, name, created_at, user_id) VALUES (?, ?, ?, ?)"),
+  plList: db.prepare("SELECT id, name, created_at, user_id, artwork FROM playlists WHERE user_id = ? ORDER BY created_at DESC"),
+  plGet: db.prepare("SELECT id, name, created_at, user_id, artwork FROM playlists WHERE id = ?"),
+  plAdd: db.prepare("INSERT INTO playlists (id, name, created_at, user_id, artwork) VALUES (?, ?, ?, ?, ?)"),
   plDel: db.prepare("DELETE FROM playlists WHERE id = ? AND user_id = ?"),
-  plRename: db.prepare("UPDATE playlists SET name = ? WHERE id = ? AND user_id = ?"),
+  plRename: db.prepare("UPDATE playlists SET name = ?, artwork = ? WHERE id = ? AND user_id = ?"),
   plItems: db.prepare("SELECT payload FROM playlist_items WHERE playlist_id = ? ORDER BY position ASC"),
   plItemAdd: db.prepare(
     `INSERT INTO playlist_items (playlist_id, track_id, payload, position)
@@ -122,6 +124,7 @@ const q = {
   plItemsClear: db.prepare("DELETE FROM playlist_items WHERE playlist_id = ?"),
 
   histAdd: db.prepare("INSERT INTO history (user_id, track_id, payload, played_at) VALUES (?, ?, ?, ?)"),
+  histKeys: db.prepare("SELECT track_id, played_at FROM history WHERE user_id = ?"),
   histList: db.prepare("SELECT payload, played_at FROM history WHERE user_id = ? ORDER BY played_at DESC LIMIT ?"),
   histTrim: db.prepare(
     "DELETE FROM history WHERE user_id = ? AND id NOT IN (SELECT id FROM history WHERE user_id = ? ORDER BY played_at DESC LIMIT 500)",
@@ -190,6 +193,7 @@ export const playlists = {
           id: p.id,
           name: p.name,
           createdAt: p.created_at,
+          artwork: p.artwork || undefined,
           tracks: (items ?? []).map((i) => parse(i.payload)),
         });
       }
@@ -199,6 +203,7 @@ export const playlists = {
       id: r.id as string,
       name: r.name as string,
       createdAt: r.created_at as number,
+      artwork: (r.artwork as string) || undefined,
       tracks: q.plItems.all(r.id as string).map((i) => parse(i.payload as string)),
     }));
   },
@@ -211,6 +216,7 @@ export const playlists = {
         id: p.id,
         name: p.name,
         createdAt: p.created_at,
+        artwork: p.artwork || undefined,
         tracks: (items ?? []).map((i) => parse(i.payload)),
       };
     }
@@ -220,6 +226,7 @@ export const playlists = {
       id: row.id as string,
       name: row.name as string,
       createdAt: row.created_at as number,
+      artwork: (row.artwork as string) || undefined,
       tracks: q.plItems.all(id).map((i) => parse(i.payload as string)),
     };
   },
@@ -231,21 +238,30 @@ export const playlists = {
     const row = q.plGet.get(id);
     return row ? (row.user_id as string) : null;
   },
-  async create(id: string, name: string, userId?: string | null): Promise<void> {
+  async create(id: string, name: string, userId?: string | null, artwork?: string): Promise<void> {
     const u = uid(userId);
     if (useSb && sb) {
-      await sb.from("playlists").insert({ id, name, created_at: Date.now(), user_id: u });
+      const { error } = await sb.from("playlists").insert({ id, name, created_at: Date.now(), user_id: u, artwork: artwork || null });
+      if (error && artwork) {
+        // Older databases may not have the artwork column yet.
+        await sb.from("playlists").insert({ id, name, created_at: Date.now(), user_id: u });
+      }
       return;
     }
-    q.plAdd.run(id, name, Date.now(), u);
+    q.plAdd.run(id, name, Date.now(), u, artwork || null);
   },
-  async rename(id: string, name: string, userId?: string | null): Promise<void> {
+  async rename(id: string, name: string, userId?: string | null, artwork?: string): Promise<void> {
     const u = uid(userId);
     if (useSb && sb) {
-      await sb.from("playlists").update({ name }).eq("id", id).eq("user_id", u);
+      const patch: Record<string, unknown> = { name };
+      if (artwork !== undefined) patch.artwork = artwork || null;
+      const { error } = await sb.from("playlists").update(patch).eq("id", id).eq("user_id", u);
+      if (error && artwork !== undefined) {
+        await sb.from("playlists").update({ name }).eq("id", id).eq("user_id", u);
+      }
       return;
     }
-    q.plRename.run(name, id, u);
+    q.plRename.run(name, artwork || null, id, u);
   },
   async remove(id: string, userId?: string | null): Promise<void> {
     const u = uid(userId);
@@ -277,6 +293,25 @@ export const playlists = {
 
 // ---------- history ----------
 export const history = {
+  /** Keys identify an existing play so a one-time upload stays idempotent. */
+  async keys(userId: string): Promise<Set<string>> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      const { data } = await sb.from("history").select("track_id, played_at").eq("user_id", u).limit(1000);
+      return new Set((data ?? []).map((r) => `${r.track_id}|${r.played_at}`));
+    }
+    return new Set((q.histKeys.all(u) as { track_id: string; played_at: number }[]).map((r) => `${r.track_id}|${r.played_at}`));
+  },
+
+  async addAt(track: Track, userId: string | null, playedAt: number): Promise<void> {
+    const u = uid(userId);
+    if (useSb && sb) {
+      await sb.from("history").insert({ user_id: u, track_id: track.id, payload: track, played_at: playedAt });
+      return;
+    }
+    q.histAdd.run(u, track.id, JSON.stringify(track), playedAt);
+  },
+
   async add(track: Track, userId?: string | null): Promise<void> {
     const u = uid(userId);
     if (useSb && sb) {

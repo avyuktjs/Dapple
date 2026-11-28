@@ -13,8 +13,10 @@ create table if not exists playlists (
   id         text primary key,
   user_id    text not null,
   name       text not null,
-  created_at bigint not null
+  created_at bigint not null,
+  artwork    text
 );
+alter table playlists add column if not exists artwork text;
 
 create table if not exists playlist_items (
   playlist_id text not null,

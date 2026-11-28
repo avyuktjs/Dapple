@@ -81,6 +81,7 @@ export function ForYou({ language }: { language?: string | null }) {
   const navigate = useNavigate();
   const history = usePlayer((s) => s.history);
   const favorites = usePlayer((s) => s.favorites);
+  const libraryVersion = usePlayer((s) => s.libraryVersion);
   const playCollection = usePlayer((s) => s.playCollection);
   const [taste, setTaste] = useState<Taste>(empty);
   const [loading, setLoading] = useState(true);
@@ -206,7 +207,7 @@ export function ForYou({ language }: { language?: string | null }) {
 
     void run().catch(() => { if (!cancelled) { setTaste(empty); setLoading(false); } });
     return () => { cancelled = true; };
-  }, [history.length, favorites.length, language]);
+  }, [history.length, favorites.length, language, libraryVersion]);
 
   // Keep the current shelves visible while a refresh is in flight — never blank the page.
   if (loading && !taste.yourMix.length && !taste.albums.length) return null;

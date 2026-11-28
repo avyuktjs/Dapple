@@ -97,11 +97,20 @@ export const api = {
   removeFavorite: (id: string) =>
     json<{ ok: true }>(`/api/favorites/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
+  history: () => json<{ track: Track; playedAt: number }[]>("/api/history"),
+  addHistory: (t: Track) =>
+    json<{ ok: true }>("/api/history", { method: "POST", body: JSON.stringify({ track: t }) }),
+  addHistoryBulk: (items: { track: Track; playedAt: number }[]) =>
+    json<{ ok: true; added: number }>("/api/history/bulk", {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }),
+
   playlists: () => json<Playlist[]>("/api/playlists"),
   playlist: (id: string) =>
     json<Playlist>(`/api/playlists/${encodeURIComponent(LEGACY_PLAYLIST_IDS[id] ?? id)}`),
-  createPlaylist: (name: string) =>
-    json<Playlist>("/api/playlists", { method: "POST", body: JSON.stringify({ name }) }),
+  createPlaylist: (name: string, artwork?: string) =>
+    json<Playlist>("/api/playlists", { method: "POST", body: JSON.stringify({ name, artwork }) }),
   renamePlaylist: (id: string, name: string) =>
     json<Playlist>(`/api/playlists/${encodeURIComponent(id)}`, {
       method: "PATCH",

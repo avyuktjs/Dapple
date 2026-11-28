@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useClerk, useUser } from "capacitor-clerk";
-import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield, Music2, ScrollText, ChevronRight, RefreshCw, Loader2 } from "lucide-react";
+import { HardDrive, Info, Keyboard, Database, Waves, LogOut, User, Settings2, Shield, Music2, ScrollText, ChevronRight, RefreshCw, Loader2, BatteryMedium } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
@@ -86,7 +87,19 @@ function ClerkAccount() {
 }
 
 export default function SettingsPage() {
-  const { crossfade, crossfadeSeconds, setCrossfade, setCrossfadeSeconds, autoplay, setAutoplay, downloaded, setRate, setSleep } = usePlayer();
+  const { crossfade, crossfadeSeconds, setCrossfade, setCrossfadeSeconds, autoplay, setAutoplay, downloaded, setRate, setSleep, batterySaver, setBatterySaver } = usePlayer(useShallow((s) => ({
+    crossfade: s.crossfade,
+    crossfadeSeconds: s.crossfadeSeconds,
+    setCrossfade: s.setCrossfade,
+    setCrossfadeSeconds: s.setCrossfadeSeconds,
+    autoplay: s.autoplay,
+    setAutoplay: s.setAutoplay,
+    downloaded: s.downloaded,
+    setRate: s.setRate,
+    setSleep: s.setSleep,
+    batterySaver: s.batterySaver,
+    setBatterySaver: s.setBatterySaver,
+  })));
   const [health, setHealth] = useState<{ ok: boolean; app?: string; musicDir: string; sources: string[] } | null>(null);
   const [usage, setUsage] = useState<string>("—");
   const [update, setUpdate] = useState<{ checking: boolean; available: boolean; version?: string }>({ checking: false, available: false });
@@ -130,6 +143,9 @@ export default function SettingsPage() {
         <h2 className="flex items-center gap-2 text-[12.5px] font-semibold">
           <Waves size={14} className="text-accent" /> Playback
         </h2>
+        <Row label="Battery saver" hint="Turns off the heavy background blur and animations. Turns on automatically below 20% battery.">
+          <Toggle on={batterySaver} onChange={setBatterySaver} />
+        </Row>
         <Row label="Autoplay" hint="When your queue runs out, similar songs keep playing.">
           <Toggle on={autoplay} onChange={setAutoplay} />
         </Row>

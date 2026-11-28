@@ -1115,19 +1115,19 @@ app.get<{ Params: Id }>("/api/playlists/:id", async (req, reply) => {
   const owner = await playlists.owner(req.params.id);
   return { ...pl, editable: actor.canMutate && owner === actor.uid };
 });
-app.post<{ Body: { name: string } }>("/api/playlists", async (req, reply) => {
+app.post<{ Body: { name: string; artwork?: string } }>("/api/playlists", async (req, reply) => {
   const actor = await getActor(req);
   if (!actor.canMutate) return reply.code(401).send({ error: "sign_in_required" });
   const id = shortId();
-  await playlists.create(id, req.body.name?.trim() || "New playlist", actor.uid);
+  await playlists.create(id, req.body.name?.trim() || "New playlist", actor.uid, req.body.artwork);
   const pl = await playlists.get(id);
   return pl ? { ...pl, editable: true } : null;
 });
-app.patch<{ Params: Id; Body: { name: string } }>("/api/playlists/:id", async (req, reply) => {
+app.patch<{ Params: Id; Body: { name: string; artwork?: string } }>("/api/playlists/:id", async (req, reply) => {
   const actor = await getActor(req);
   if (!actor.canMutate) return reply.code(401).send({ error: "sign_in_required" });
   if ((await playlists.owner(req.params.id)) !== actor.uid) return reply.code(403).send({ error: "forbidden" });
-  await playlists.rename(req.params.id, req.body.name, actor.uid);
+  await playlists.rename(req.params.id, req.body.name, actor.uid, req.body.artwork);
   const pl = await playlists.get(req.params.id);
   return pl ? { ...pl, editable: true } : null;
 });
@@ -1166,14 +1166,34 @@ app.post<{ Body: { url: string } }>("/api/import", async (req, reply) => {
   }
 });
 
-app.get("/api/history", async (req) => {
+app.get("/api/history", async (req, reply) => {
   const userId = await getClerkUserId(req);
-  return history.list(60, userId ?? undefined);
+  // Signed-out browsers own their history locally; never expose the shared bucket.
+  if (!userId) return reply.code(401).send({ error: "sign_in_required" });
+  return history.list(60, userId);
 });
 app.post<{ Body: { track: Track } }>("/api/history", async (req) => {
   const userId = await getClerkUserId(req);
   await history.add(req.body.track, userId ?? undefined);
   return { ok: true };
+});
+/** One-time upload of plays already recorded on this device. Idempotent. */
+app.post<{ Body: { items: { track: Track; playedAt: number }[] } }>("/api/history/bulk", async (req, reply) => {
+  const userId = await getClerkUserId(req);
+  if (!userId) return reply.code(401).send({ error: "sign_in_required" });
+  const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 100) : [];
+  const existing = await history.keys(userId);
+  let added = 0;
+  for (const item of items) {
+    if (!item?.track?.id) continue;
+    const at = Number(item.playedAt) || Date.now();
+    const key = `${item.track.id}|${at}`;
+    if (existing.has(key)) continue;
+    await history.addAt(item.track, userId, at);
+    existing.add(key);
+    added++;
+  }
+  return { ok: true, added };
 });
 
 /* ---------- Party rooms: shared playback over a websocket ---------- */
