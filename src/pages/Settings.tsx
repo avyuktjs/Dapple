@@ -9,7 +9,7 @@ import LastfmConnect from "../components/LastfmConnect";
 import LastfmToggles from "../components/LastfmToggles";
 import { CHANGELOG, APP_VERSION } from "../lib/changelog";
 
-const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+import { CLERK_ENABLED, clerkFailed } from "../lib/clerk";
 
 function ClerkAccount() {
   const { user } = useUser();
@@ -124,7 +124,7 @@ export default function SettingsPage() {
         <p className="mt-1 text-[12.5px] text-mute">Your account, playback, and device settings.</p>
       </header>
 
-      {CLERK_ENABLED ? <ClerkAccount /> : null}
+      {CLERK_ENABLED && !clerkFailed() ? <ClerkAccount /> : null}
 
       <section className="setting-card space-y-4 p-5">
         <h2 className="flex items-center gap-2 text-[12.5px] font-semibold">
@@ -165,7 +165,7 @@ export default function SettingsPage() {
         <h2 className="flex items-center gap-2 text-[12.5px] font-semibold">
           <Music2 size={14} className="text-accent" /> Last.fm scrobbling
         </h2>
-        <LastfmConnect />
+        {CLERK_ENABLED && !clerkFailed() ? <LastfmConnect /> : null}
         <LastfmToggles />
       </section>
 

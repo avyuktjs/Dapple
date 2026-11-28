@@ -9,7 +9,18 @@ import type {
   Track,
 } from "../../shared/types";
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") ?? "";
+const configuredBase = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") ?? "";
+
+/**
+ * Local pages always talk to their own origin. A production API base baked
+ * into a local build causes CORS failures and points reads/writes at the
+ * wrong database, so ignore it on localhost/127.0.0.1.
+ */
+const isLocalHost =
+  typeof window !== "undefined" &&
+  /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+
+const API_BASE = isLocalHost ? "" : configuredBase;
 
 type HomeData = {
   sections: { id: string; title: string; tracks: Track[] }[];

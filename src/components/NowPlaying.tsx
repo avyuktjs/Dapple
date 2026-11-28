@@ -964,9 +964,9 @@ function MobilePlayer() {
 
   /* ── Bottom nav: Queue · Lyrics · Info — no background, blends with player ── */
   const bottomBar = (active?: MobileTab) => (
-    <div className="flex shrink-0 items-center justify-center gap-8 px-4 pt-2">
+    <div className="flex shrink-0 items-center justify-center gap-16 px-4 pt-3">
       {([
-        { t: "queue" as MobileTab, label: "Queue", icon: <img src={PLAYER_ICONS.queue} alt="" className="h-[13px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} /> },
+        { t: "queue" as MobileTab, label: "Queue", icon: <img src={PLAYER_ICONS.queue} alt="" className="h-[16px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} /> },
         { t: "lyrics" as MobileTab, label: "Lyrics", icon: <img src={PLAYER_ICONS.lyrics} alt="" className="h-[18px] w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} /> },
         { t: "info" as MobileTab, label: "Info", icon: <Info size={18} /> },
       ]).map(({ t, label, icon }) => {
@@ -993,14 +993,14 @@ function MobilePlayer() {
     <div className="relative z-10 shrink-0 px-5 pt-1">
       <SeekBar position={position} duration={duration} onSeek={seek} />
       <div className="mt-4 flex items-center justify-center gap-10">
-        <button onClick={prev} className="grid h-12 w-12 place-items-center rounded-full transition active:scale-90 active:bg-white/10 opacity-90 hover:opacity-100 hover:bg-white/10" aria-label="Previous">
-          <img src={PLAYER_ICONS.back} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+        <button onClick={prev} className="np-transport-btn grid h-12 w-12 place-items-center rounded-full transition active:scale-90 hover:bg-white/10" aria-label="Previous">
+          <img src={PLAYER_ICONS.back} alt="" className="h-5 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
         </button>
         <button onClick={toggle} className="grid h-16 w-16 place-items-center rounded-full transition active:scale-95 hover:bg-white/10" aria-label={playing ? "Pause" : "Play"}>
           <img src={playing ? PLAYER_ICONS.pause : PLAYER_ICONS.play} alt="" className="h-12 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
         </button>
-        <button onClick={() => next()} className="grid h-12 w-12 place-items-center rounded-full transition active:scale-90 active:bg-white/10 opacity-90 hover:opacity-100 hover:bg-white/10" aria-label="Next">
-          <img src={PLAYER_ICONS.next} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+        <button onClick={() => next()} className="np-transport-btn grid h-12 w-12 place-items-center rounded-full transition active:scale-90 hover:bg-white/10" aria-label="Next">
+          <img src={PLAYER_ICONS.next} alt="" className="h-5 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
         </button>
       </div>
 
@@ -1036,7 +1036,9 @@ function MobilePlayer() {
         style={{ background: "#0e0e11" }}
         {...dragProps}
       >
-        <AmbientBackground artwork={current.artwork} immersive />
+        {/* Blurred, darkened artwork behind lyrics/queue/info so text stays readable */}
+        <AmbientBackground artwork={current.artwork} immersive={false} />
+        <div className="pointer-events-none absolute inset-0 bg-black/45" aria-hidden />
 
         {/* Draggable mini header */}
         <div
@@ -1325,8 +1327,8 @@ function DesktopPlayer() {
               >
                 <Shuffle size={24} strokeWidth={2.2} />
               </button>
-              <button onClick={prev} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150 opacity-90 hover:bg-white/10 hover:opacity-100 active:bg-white/15" aria-label="Previous">
-                <img src={PLAYER_ICONS.back} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+              <button onClick={prev} className="np-transport-btn inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150 hover:bg-white/10 active:bg-white/15" aria-label="Previous">
+                <img src={PLAYER_ICONS.back} alt="" className="h-5 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
               </button>
               <button
                 onClick={toggle}
@@ -1335,8 +1337,8 @@ function DesktopPlayer() {
               >
                 <img src={playing ? PLAYER_ICONS.pause : PLAYER_ICONS.play} alt="" className="h-11 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
               </button>
-              <button onClick={() => next()} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150 opacity-90 hover:bg-white/10 hover:opacity-100 active:bg-white/15" aria-label="Next">
-                <img src={PLAYER_ICONS.next} alt="" className="h-7 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
+              <button onClick={() => next()} className="np-transport-btn inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors duration-150 hover:bg-white/10 active:bg-white/15" aria-label="Next">
+                <img src={PLAYER_ICONS.next} alt="" className="h-5 w-auto object-contain" style={{ filter: "brightness(0) invert(1)" }} draggable={false} />
               </button>
               <button
                 onClick={cycleRepeat}

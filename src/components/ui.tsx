@@ -20,10 +20,10 @@ const SOURCE_LABEL: Record<string, string> = {
   itunes: "iTunes",
 };
 
-const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+import { CLERK_ENABLED, clerkFailed } from "../lib/clerk";
 
 function useAuthGate() {
-  if (!CLERK_ENABLED || (typeof window !== "undefined" && (window as any).__CLERK_FAILED__)) return { gated: false as const, require: () => true };
+  if (!CLERK_ENABLED || clerkFailed()) return { gated: false as const, require: () => true };
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const { isSignedIn } = useAuth();
   // eslint-disable-next-line react-hooks/rules-of-hooks

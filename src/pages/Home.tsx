@@ -54,7 +54,7 @@ export default function HomePage() {
   const play = usePlayer((s) => s.play);
   const playCollection = usePlayer((s) => s.playCollection);
 
-  useEffect(() => { api.home().then(setData).catch(() => setError(true)); }, []);
+  useEffect(() => { api.home().then(setData).catch((e) => { console.error("HOME FAIL", e); setError(true); }); }, []);
 
   /* Load the selected language's feed — chips switch the page, not the route */
   useEffect(() => {

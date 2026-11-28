@@ -138,6 +138,8 @@ export interface Playlist {
   name: string;
   createdAt: number;
   tracks: Track[];
+  /** True only for the signed-in/anonymous owner of this playlist. */
+  editable?: boolean;
 }
 
 export interface HistoryEntry {

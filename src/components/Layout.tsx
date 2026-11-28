@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Capacitor } from "@capacitor/core";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Show, useAuth, useClerk, useUser } from "capacitor-clerk";
@@ -15,8 +15,7 @@ import { UpdatePrompt } from "./UpdatePrompt";
 import { MiniPlayer } from "./MiniPlayer";
 import { NowPlaying } from "./NowPlaying";
 import { setTokenGetter } from "../lib/auth";
-
-const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+import { CLERK_ENABLED, clerkFailed } from "../lib/clerk";
 
 const nav = [
   { to: "/", label: "Home", icon: Home },
@@ -62,14 +61,14 @@ function AuthCornerInner({ className = "" }: { className?: string }) {
 }
 
 function AuthCorner({ className = "" }: { className?: string }) {
-  if (!CLERK_ENABLED || (window as any).__CLERK_FAILED__) return null;
+  if (!CLERK_ENABLED || clerkFailed()) return null;
   return <AuthCornerInner className={className} />;
 }
 
 /** Nav icon that becomes the signed-in user's avatar, with the normal
     person glyph as the signed-out/loading fallback. */
 function NavUserIcon({ size = 18, active = false }: { size?: number; active?: boolean }) {
-  if (!CLERK_ENABLED || (window as any).__CLERK_FAILED__) return <CircleUserRound size={size} strokeWidth={active ? 2 : 1.7} />;
+  if (!CLERK_ENABLED || clerkFailed()) return <CircleUserRound size={size} strokeWidth={active ? 2 : 1.7} />;
   return <ClerkNavAvatar size={size} active={active} />;
 }
 
@@ -93,11 +92,23 @@ function ClerkNavAvatar({ size, active }: { size: number; active: boolean }) {
 /** Installs the Clerk session-token getter for API calls (no-op when signed out). */
 function AuthTokenSync() {
   const { getToken, isSignedIn } = useAuth();
+  const loadLibrary = usePlayer((s) => s.loadLibrary);
+  const tokenRef = useRef(getToken);
+  tokenRef.current = getToken;
+  const mounted = useRef(false);
   useEffect(() => {
-    if ((window as any).__CLERK_FAILED__) return;
-    setTokenGetter(isSignedIn ? () => getToken() : null);
+    if (clerkFailed()) return;
+    setTokenGetter(isSignedIn ? () => tokenRef.current() : null);
+    // Layout already loads the library on mount. Reload it whenever Clerk
+    // resolves or the session changes, otherwise a late sign-in leaves the
+    // store showing the anonymous library until a full page refresh.
+    if (!mounted.current) {
+      mounted.current = true;
+    } else if (isSignedIn !== undefined) {
+      void loadLibrary();
+    }
     return () => setTokenGetter(null);
-  }, [getToken, isSignedIn]);
+  }, [isSignedIn, loadLibrary]);
   return null;
 }
 
@@ -113,7 +124,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-full">
-      {CLERK_ENABLED && !(window as any).__CLERK_FAILED__ ? <AuthTokenSync /> : null}
+      {CLERK_ENABLED && !clerkFailed() ? <AuthTokenSync /> : null}
       <aside className="side-rail fixed inset-y-0 left-0 z-30 hidden w-[78px] flex-col items-center py-4 md:flex">
         <button onClick={() => navigate("/")} className="group relative mt-1 grid h-11 w-11 place-items-center overflow-hidden rounded-2xl ring-1 ring-white/10 transition hover:ring-white/25" aria-label="Dapple Music home">
           <img src="/icon.png" alt="Dapple Music" className="h-full w-full object-cover transition duration-300 group-hover:scale-110" />
@@ -171,12 +182,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <button onClick={() => navigate("/search")} className="text-mute" aria-label="Search">
             <Search size={19} />
           </button>
-          {!onProfilePage && CLERK_ENABLED && !(window as any).__CLERK_FAILED__ && <AuthCorner />}
+          {!onProfilePage && CLERK_ENABLED && !clerkFailed() && <AuthCorner />}
         </div>
       </header>
 
       {/* desktop auth corner */}
-      {CLERK_ENABLED && !(window as any).__CLERK_FAILED__ && !onProfilePage && (
+      {CLERK_ENABLED && !clerkFailed() && !onProfilePage && (
         <div className="fixed right-6 top-5 z-30 hidden md:block">
           <AuthCorner />
         </div>

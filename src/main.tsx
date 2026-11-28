@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ClerkProvider } from "capacitor-clerk";
 import App from "./App";
+import { CLERK_ENABLED } from "./lib/clerk";
 import "./index.css";
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
@@ -27,7 +28,7 @@ class ClerkErrorBoundary extends React.Component<{ children: React.ReactNode; fa
 }
 
 function Root() {
-  if (!PUBLISHABLE_KEY) return <App />;
+  if (!CLERK_ENABLED || !PUBLISHABLE_KEY) return <App />;
   return (
     <ClerkErrorBoundary fallback={<App />}>
       <ClerkProvider publishableKey={PUBLISHABLE_KEY}>

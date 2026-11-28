@@ -77,7 +77,7 @@ export default function PlaylistPage() {
   }
 
   const total = playlist.tracks.reduce((s, t) => s + (t.duration || 0), 0);
-  const isOwner = playlists.some((p) => p.id === playlist.id);
+  const isOwner = playlist.editable === true;
 
   const shareUrl = `${window.location.origin}/playlist/${playlist.id}`;
 

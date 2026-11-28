@@ -12,7 +12,7 @@ import { lastfmSimilarArtists } from "./lastfm.ts";
 import { favorites, history, playlists } from "./db.ts";
 import { lyricsFor } from "./lyrics.ts";
 import { detectLanguage } from "./langdetect.ts";
-import { getClerkUserId } from "./clerk.ts";
+import { getActor, getClerkUserId } from "./clerk.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
@@ -1026,50 +1026,62 @@ app.delete<{ Params: Id }>("/api/favorites/:id", async (req) => {
 });
 
 app.get("/api/playlists", async (req) => {
-  const userId = await getClerkUserId(req);
-  return playlists.list(userId);
+  const actor = await getActor(req);
+  // No actor id means no personal library. The legacy shared `anon` bucket is
+  // reachable through public share links, never through someone's library.
+  if (!actor.canMutate) return [];
+  const list = await playlists.list(actor.uid);
+  // Everything in this list belongs to the actor, so it is editable.
+  return list.map((p) => ({ ...p, editable: true }));
 });
 // Public read by id (used for shared playlist links). Mutations still require ownership.
 app.get<{ Params: Id }>("/api/playlists/:id", async (req, reply) => {
   const pl = await playlists.get(req.params.id);
   if (!pl) return reply.code(404).send({ error: "not_found" });
-  return pl;
+  const actor = await getActor(req);
+  const owner = await playlists.owner(req.params.id);
+  return { ...pl, editable: actor.canMutate && owner === actor.uid };
 });
-app.post<{ Body: { name: string } }>("/api/playlists", async (req) => {
-  const userId = await getClerkUserId(req);
+app.post<{ Body: { name: string } }>("/api/playlists", async (req, reply) => {
+  const actor = await getActor(req);
+  if (!actor.canMutate) return reply.code(401).send({ error: "sign_in_required" });
   const id = crypto.randomUUID();
-  await playlists.create(id, req.body.name?.trim() || "New playlist", userId ?? undefined);
-  return playlists.get(id);
+  await playlists.create(id, req.body.name?.trim() || "New playlist", actor.uid);
+  const pl = await playlists.get(id);
+  return pl ? { ...pl, editable: true } : null;
 });
 app.patch<{ Params: Id; Body: { name: string } }>("/api/playlists/:id", async (req, reply) => {
-  const userId = await getClerkUserId(req);
-  const uid = userId ?? "anon";
-  if ((await playlists.owner(req.params.id)) !== uid) return reply.code(403).send({ error: "forbidden" });
-  await playlists.rename(req.params.id, req.body.name, uid);
-  return playlists.get(req.params.id);
+  const actor = await getActor(req);
+  if (!actor.canMutate) return reply.code(401).send({ error: "sign_in_required" });
+  if ((await playlists.owner(req.params.id)) !== actor.uid) return reply.code(403).send({ error: "forbidden" });
+  await playlists.rename(req.params.id, req.body.name, actor.uid);
+  const pl = await playlists.get(req.params.id);
+  return pl ? { ...pl, editable: true } : null;
 });
 app.delete<{ Params: Id }>("/api/playlists/:id", async (req, reply) => {
-  const userId = await getClerkUserId(req);
-  const uid = userId ?? "anon";
-  if ((await playlists.owner(req.params.id)) !== uid) return reply.code(403).send({ error: "forbidden" });
-  await playlists.remove(req.params.id, uid);
+  const actor = await getActor(req);
+  if (!actor.canMutate) return reply.code(401).send({ error: "sign_in_required" });
+  if ((await playlists.owner(req.params.id)) !== actor.uid) return reply.code(403).send({ error: "forbidden" });
+  await playlists.remove(req.params.id, actor.uid);
   return { ok: true };
 });
 app.post<{ Params: Id; Body: { track: Track } }>("/api/playlists/:id/tracks", async (req, reply) => {
-  const userId = await getClerkUserId(req);
-  const uid = userId ?? "anon";
-  if ((await playlists.owner(req.params.id)) !== uid) return reply.code(403).send({ error: "forbidden" });
+  const actor = await getActor(req);
+  if (!actor.canMutate) return reply.code(401).send({ error: "sign_in_required" });
+  if ((await playlists.owner(req.params.id)) !== actor.uid) return reply.code(403).send({ error: "forbidden" });
   await playlists.addTrack(req.params.id, req.body.track);
-  return playlists.get(req.params.id);
+  const pl = await playlists.get(req.params.id);
+  return pl ? { ...pl, editable: true } : null;
 });
 app.delete<{ Params: { id: string; trackId: string } }>(
   "/api/playlists/:id/tracks/:trackId",
   async (req, reply) => {
-    const userId = await getClerkUserId(req);
-    const uid = userId ?? "anon";
-    if ((await playlists.owner(req.params.id)) !== uid) return reply.code(403).send({ error: "forbidden" });
+    const actor = await getActor(req);
+    if (!actor.canMutate) return reply.code(401).send({ error: "sign_in_required" });
+    if ((await playlists.owner(req.params.id)) !== actor.uid) return reply.code(403).send({ error: "forbidden" });
     await playlists.removeTrack(req.params.id, req.params.trackId);
-    return playlists.get(req.params.id);
+    const pl = await playlists.get(req.params.id);
+    return pl ? { ...pl, editable: true } : null;
   },
 );
 

@@ -5,7 +5,7 @@ import { useAuth, useClerk } from "capacitor-clerk";
 import { usePlayer } from "../lib/store";
 import { Artwork, Empty, TrackRow } from "../components/ui";
 
-const CLERK_ENABLED = !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+import { CLERK_ENABLED, clerkFailed } from "../lib/clerk";
 
 type Tab = "playlists" | "favorites" | "history" | "downloads";
 
@@ -30,7 +30,7 @@ export default function LibraryPage() {
   const { playlists, favorites, history, downloaded, play, createPlaylist, deletePlaylist } = usePlayer();
   const [newName, setNewName] = useState("");
 
-  const auth = CLERK_ENABLED
+  const auth = CLERK_ENABLED && !clerkFailed()
     // eslint-disable-next-line react-hooks/rules-of-hooks
     ? (() => { const a = useAuth(); const c = useClerk(); return { signedIn: a.isSignedIn, open: () => c.openSignIn() }; })()
     : { signedIn: true, open: () => {} };

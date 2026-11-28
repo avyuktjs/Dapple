@@ -222,6 +222,8 @@ let loadingNewSrc = false;
 let advancingAutoplay = false;
 /** Monotonic token so a superseded load can never overwrite newer state. */
 let loadSeq = 0;
+/** Same for lyrics — two fetches (load + tab open) can race on track change. */
+let lyricsSeq = 0;
 
 function audio(): HTMLAudioElement {
   if (!el) {
@@ -472,10 +474,17 @@ export const usePlayer = create<State>((set, get) => {
         LS.set("history", next);
         return { history: next };
       });
+      const lseq = ++lyricsSeq;
       void api
         .lyrics(track)
-        .then((lyrics) => set({ lyrics, lyricsLoading: false }))
-        .catch(() => set({ lyrics: null, lyricsLoading: false }));
+        .then((lyrics) => {
+          if (lseq !== lyricsSeq || get().current?.id !== track.id) return;
+          set({ lyrics, lyricsLoading: false });
+        })
+        .catch(() => {
+          if (lseq !== lyricsSeq || get().current?.id !== track.id) return;
+          set({ lyrics: null, lyricsLoading: false });
+        });
       if ("mediaSession" in navigator) setMediaSession(track);
       if (!autoplay) {
         a.pause();
@@ -889,15 +898,21 @@ export const usePlayer = create<State>((set, get) => {
 
     loadLyrics: () => {
       const track = get().current;
-      if (!track || get().lyrics || get().lyricsLoading) return;
+      if (!track || get().lyricsLoading) return;
+      // An empty/stale object must not block a real retry.
+      const have = get().lyrics;
+      if (have && ((have.synced?.length ?? 0) > 0 || !!have.plain)) return;
+      const lseq = ++lyricsSeq;
       set({ lyricsLoading: true });
       api
         .lyrics(track)
         .then((lyrics) => {
-          if (get().current?.id === track.id) set({ lyrics, lyricsLoading: false });
+          if (lseq !== lyricsSeq || get().current?.id !== track.id) return;
+          set({ lyrics, lyricsLoading: false });
         })
         .catch(() => {
-          if (get().current?.id === track.id) set({ lyrics: null, lyricsLoading: false });
+          if (lseq !== lyricsSeq || get().current?.id !== track.id) return;
+          set({ lyrics: null, lyricsLoading: false });
         });
     },
 
