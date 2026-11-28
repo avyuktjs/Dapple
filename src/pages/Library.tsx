@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Heart, History, ListMusic, Plus, Trash2, Download, Play, MoreHorizontal, Pencil, Copy, Check } from "lucide-react";
+import { Heart, History, ListMusic, Plus, Trash2, Download, Play, MoreHorizontal, Pencil, Copy, Check, Link2 } from "lucide-react";
 import { useAuth, useClerk } from "capacitor-clerk";
 import { usePlayer } from "../lib/store";
 import { Artwork, Empty, TrackRow } from "../components/ui";
+import { ImportPlaylist } from "../components/ImportPlaylist";
 
 import { CLERK_ENABLED, clerkFailed } from "../lib/clerk";
 
@@ -33,6 +34,7 @@ export default function LibraryPage() {
     deletePlaylist,
   } = usePlayer();
   const [newName, setNewName] = useState("");
+  const [showImport, setShowImport] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -152,6 +154,13 @@ export default function LibraryPage() {
               className="min-w-0 flex-1 bg-transparent px-2 text-[13px] outline-none placeholder:text-mute-2"
             />
             <button
+              onClick={() => setShowImport(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-[12.5px] font-medium text-white/80 transition hover:border-accent/50 hover:text-white"
+              title="Import a Spotify or YouTube Music playlist"
+            >
+              <Link2 size={14} /> Import
+            </button>
+            <button
               onClick={create}
               className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-[12.5px] font-semibold text-ink transition hover:bg-accent-2"
             >
@@ -260,6 +269,8 @@ export default function LibraryPage() {
       {tab === "favorites" && renderTracks(favorites, "No favorites yet", "Tap the heart on any track to save it here.")}
       {tab === "history" && renderTracks(historyTracks, "Nothing played yet", "Your listening history appears here automatically.")}
       {tab === "downloads" && renderTracks(downloadedTracks, "No downloaded tracks yet", "Tap ⋯ on a track and choose Download to keep a copy.")}
+
+      {showImport && <ImportPlaylist onClose={() => setShowImport(false)} />}
     </div>
   );
 }

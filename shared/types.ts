@@ -142,6 +142,51 @@ export interface Playlist {
   editable?: boolean;
 }
 
+/** Metadata-only track from an imported playlist link (matched client-side). */
+export interface ImportedTrack {
+  title: string;
+  artist: string;
+  duration?: number;
+  artwork?: string;
+  sourceId?: string;
+}
+
+export interface ImportedPlaylist {
+  name: string;
+  source: "spotify" | "youtube";
+  tracks: ImportedTrack[];
+}
+
+export interface ChartSection {
+  id: string;
+  title: string;
+  subtitle: string;
+  source: "spotify";
+  tracks: Track[];
+}
+
+export interface FeaturedArtist {
+  name: string;
+  artwork?: string;
+  tracks: Track[];
+}
+
+export interface PopularAlbum {
+  id: string;
+  title: string;
+  artist: string;
+  artwork: string;
+  url: string;
+}
+
+export interface Spotlight {
+  charts: ChartSection[];
+  trending: Track[];
+  forYou: Track[];
+  artists: FeaturedArtist[];
+  languages: ChartSection[];
+}
+
 export interface HistoryEntry {
   track: Track;
   playedAt: number;

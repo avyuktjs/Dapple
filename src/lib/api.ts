@@ -2,9 +2,11 @@ import { authHeaders } from "./auth";
 import type {
   Collection,
   CollectionDetail,
+  ImportedPlaylist,
   Lyrics,
   Playlist,
   PluginInfo,
+  PopularAlbum,
   SearchResult,
   Track,
 } from "../../shared/types";
@@ -73,6 +75,7 @@ export const api = {
   },
   charts: (language = "hindi", limit = 24) =>
     json<{ tracks: Track[]; language: string }>(`/api/charts?language=${encodeURIComponent(language)}&limit=${limit}`),
+  popularAlbums: (country = "us") => json<PopularAlbum[]>(`/api/popular-albums?country=${country}`),
   search: (q: string) => json<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`),
   related: (t: Track) =>
     json<{ tracks: Track[] }>(
@@ -118,6 +121,8 @@ export const api = {
     ),
 
   rescanLocal: () => json<{ count: number }>("/api/local/rescan", { method: "POST" }),
+  importPlaylist: (url: string) =>
+    json<ImportedPlaylist>("/api/import", { method: "POST", body: JSON.stringify({ url }) }),
   health: () => json<{ ok: boolean; app?: string; version?: string; musicDir: string; sources: string[]; upstream?: string }>("/api/health"),
   version: () => json<{ version: string }>("/api/version"),
   soundcloudSearch: (q: string) =>

@@ -14,6 +14,7 @@ import { lyricsFor } from "./lyrics.ts";
 import { detectLanguage } from "./langdetect.ts";
 import { getActor, getClerkUserId } from "./clerk.ts";
 import { shortId } from "./ids.ts";
+import { importPlaylist } from "./import.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
@@ -556,6 +557,37 @@ app.post<{
   return { ok: true, enabled: true };
 });
 
+const popAlbums = new Map<string, { at: number; val: any[] }>();
+
+app.get<{ Querystring: { country?: string } }>("/api/popular-albums", async (req) => {
+  const country = ((req.query.country ?? "us").toLowerCase().replace(/[^a-z]/g, "").slice(0, 2) || "us");
+  const hit = popAlbums.get(country);
+  if (hit && Date.now() - hit.at < 60 * 60_000) return hit.val;
+  try {
+    const res = await fetch(`https://itunes.apple.com/${country}/rss/topalbums/limit=20/json`, {
+      signal: AbortSignal.timeout(12000),
+      headers: { "user-agent": "Dapple Music/2.0" },
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json() as { feed?: { entry?: any[] } };
+    const albums = (body.feed?.entry ?? []).map((e) => {
+      const rawId = String(e.id?.label ?? "");
+      const id = rawId.match(/\/(\d+)(?:\?|$)/)?.[1] ?? rawId;
+      return {
+        id,
+        title: String(e["im:name"]?.label ?? ""),
+        artist: String(e["im:artist"]?.label ?? ""),
+        artwork: String(e["im:image"]?.[2]?.label ?? e["im:image"]?.[0]?.label ?? "").replace(/^http:/, "https:"),
+        url: String(e.link?.attributes?.href ?? ""),
+      };
+    }).filter((a) => a.title && a.artwork);
+    popAlbums.set(country, { at: Date.now(), val: albums });
+    return albums;
+  } catch {
+    return hit?.val ?? [];
+  }
+});
+
 app.get("/api/home", async () => {
   try {
     return await swr(homeSwr, "home", 2 * 60_000, 60 * 60_000, () => jiosaavn.home());
@@ -814,6 +846,46 @@ async function artistRelatedCollections(name: string, seedId: string): Promise<C
 
 app.get<{ Params: { id: string } }>("/api/collections/:id", async (req, reply) => {
   const id = req.params.id;
+  if (id.startsWith("itunes:album:")) {
+    try {
+      const albumId = id.slice("itunes:album:".length);
+      const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(albumId)}&entity=song&limit=50`, {
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const body = await res.json() as { results?: any[] };
+      const rows = body.results ?? [];
+      const album = rows.find((r) => r.wrapperType === "collection") ?? rows[0];
+      if (!album) return reply.code(404).send({ error: "not_found" });
+      const art = String(album.artworkUrl100 ?? "").replace(/\/\d+x\d+bb/, "/600x600bb");
+      const tracks: Track[] = rows
+        .filter((r) => r.wrapperType === "track" && r.trackId)
+        .map((r) => ({
+          id: `itunes:${r.trackId}`,
+          source: "itunes",
+          sourceId: String(r.trackId),
+          title: String(r.trackName ?? ""),
+          artist: String(r.artistName ?? ""),
+          artwork: String(r.artworkUrl100 ?? art).replace(/\/\d+x\d+bb/, "/300x300bb"),
+          collectionId: id,
+          duration: Math.round((r.trackTimeMillis ?? 0) / 1000),
+          playable: Boolean(r.previewUrl),
+          streamUrl: r.previewUrl || undefined,
+        }));
+      return {
+        id,
+        source: "itunes",
+        kind: "album",
+        title: String(album.collectionName ?? ""),
+        subtitle: String(album.artistName ?? ""),
+        artwork: art,
+        trackCount: tracks.length,
+        tracks,
+      };
+    } catch {
+      return reply.code(502).send({ error: "upstream_failed" });
+    }
+  }
   if (!id.startsWith("jiosaavn:")) return reply.code(404).send({ error: "not_found" });
   try {
     return await swr(collectionSwr, id, 5 * 60_000, 24 * 60 * 60_000, async () => {
@@ -1085,6 +1157,14 @@ app.delete<{ Params: { id: string; trackId: string } }>(
     return pl ? { ...pl, editable: true } : null;
   },
 );
+
+app.post<{ Body: { url: string } }>("/api/import", async (req, reply) => {
+  try {
+    return await importPlaylist(req.body?.url ?? "");
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : "Import failed." });
+  }
+});
 
 app.get("/api/history", async (req) => {
   const userId = await getClerkUserId(req);

@@ -15,6 +15,7 @@ import type { Collection, Track } from "../../shared/types";
 import { api } from "../lib/api";
 import { usePlayer } from "../lib/store";
 import { artworkVariant, Artwork, DragScroller, HScroller, Skeleton, TrackOptionsMenuButton } from "../components/ui";
+import { ForYou } from "../components/ForYou";
 
 interface HomeData {
   sections: { id: string; title: string; tracks: Track[] }[];
@@ -45,6 +46,7 @@ function collectionUrl(id: string) {
 
 export default function HomePage() {
   const [data, setData] = useState<HomeData | null>(null);
+
   const [error, setError] = useState(false);
   const [lang, setLang] = useState<string | null>(null);
   const [langTracks, setLangTracks] = useState<Track[] | null>(null);
@@ -81,18 +83,41 @@ export default function HomePage() {
     };
   }, [lang]);
 
-  const tracks = useMemo(() => data?.sections.flatMap((s) => s.tracks) ?? [], [data]);
+  const isIndian =
+    (navigator.language || "").toLowerCase().startsWith("hi") ||
+    /asia\/(kolkata|calcutta)/i.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const defaultLanguage = isIndian ? "hindi" : "english";
+  // JioSaavn's global "Trending" feed interleaves languages. Filter it to one
+  // language so the main page stays consistent; chips switch languages below.
+  const tracks = useMemo(
+    () => (data?.sections[0]?.tracks ?? []).filter((t) => (t.language || defaultLanguage) === defaultLanguage),
+    [data, defaultLanguage],
+  );
   const dayIndex = Math.floor(Date.now() / 86_400_000);
-  const activeTracks = lang && langTracks ? langTracks : tracks;
+  const activeTracks = useMemo(() => {
+    const source = lang && langTracks ? langTracks : tracks;
+    const seen = new Set<string>();
+    return source.filter((t) => {
+      const key = t.id || `${t.title.toLowerCase()}|${t.artist.toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [lang, langTracks, tracks]);
+  // Rotate the feed by the hour so the top of Trending isn't the same song on
+  // every visit, while still drawing only from this language's popular tracks.
+  const displayTracks = activeTracks.length
+    ? rotate(activeTracks, Math.floor(Date.now() / 3_600_000) % activeTracks.length)
+    : activeTracks;
   /* When a language chip is picked, the ENTIRE page switches to that language —
      hero, trending, suggested tracks and featured playlists included. */
   const langPlaylists = lang ? (data?.languagePlaylists?.[lang] ?? []) : undefined;
   const hero = lang
     ? langTracks && langTracks.length
-      ? { id: `lang-${lang}`, title: `${lang} Charts`, tracks: langTracks }
+      ? { id: `lang-${lang}`, title: `${lang} Charts`, tracks: displayTracks }
       : undefined
-    : data?.sections.length
-      ? data.sections[dayIndex % data.sections.length]
+    : tracks.length
+      ? { id: "trending", title: "Trending", tracks: displayTracks }
       : undefined;
   const heroTrack = hero?.tracks[0];
   /* Honest sub-line: actual top artists in the hero charts right now —
@@ -117,14 +142,17 @@ export default function HomePage() {
     () => Array.from(new Map(history.map((h) => [h.track.id, h.track])).values()).slice(0, 12),
     [history],
   );
-  const suggested =
-    activeTracks.slice(8, 20).length >= 4 ? activeTracks.slice(8, 20) : activeTracks.slice(0, 12);
-  const weeklyPlaylists = rotate(langPlaylists ?? data?.playlists ?? [], Math.floor(dayIndex / 7));
-  const trendingTracks = activeTracks.slice(0, 10);
+  const trendingTracks = displayTracks.slice(0, 10);
+  const trendingIds = new Set(trendingTracks.map((t) => t.id));
+  const recentIds = new Set(recentTracks.map((t) => t.id));
+  // Suggestions continue after the trending block and skip anything already
+  // played recently, so the same song never appears twice on the page.
+  const suggested = displayTracks
+    .filter((t) => !trendingIds.has(t.id) && !recentIds.has(t.id))
+    .slice(0, 12);
 
-  const isIndian =
-    (navigator.language || "").toLowerCase().startsWith("hi") ||
-    Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Kolkata";
+  const weeklyPlaylists = rotate(langPlaylists ?? data?.playlists ?? [], Math.floor(dayIndex / 7));
+
   const orderedLangs = isIndian
     ? ["Hindi", "English", "Telugu", "Tamil"]
     : ["English", "Hindi", "Telugu", "Tamil"];
@@ -276,6 +304,8 @@ export default function HomePage() {
         </section>
       )}
 
+      <ForYou language={lang} />
+
       {/* ── Trending now ── */}
       {trendingTracks.length > 0 && (
         <section>
@@ -319,11 +349,7 @@ export default function HomePage() {
           <SectionLabel icon={<Sparkles size={15} />} title="Suggested for you" />
           <div className="mt-4 grid grid-cols-1 gap-1 md:grid-cols-2">
             {suggested.map((track, i) => (
-              <SuggestRow
-                key={`${track.id}-${i}`}
-                track={track}
-                onPlay={(t) => play(t)}
-              />
+              <SuggestRow key={`${track.id}-${i}`} track={track} onPlay={(t) => play(t)} />
             ))}
           </div>
         </section>

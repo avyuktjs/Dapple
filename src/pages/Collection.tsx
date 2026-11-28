@@ -11,7 +11,7 @@ const compact = new Intl.NumberFormat("en", { notation: "compact" });
 
 export default function CollectionPage() {
   const { id = "", type } = useParams();
-  const resolvedId = type ? `jiosaavn:${type}:${id}` : id;
+  const resolvedId = type === "itunes" ? `itunes:album:${id}` : type ? `jiosaavn:${type}:${id}` : id;
   const [data, setData] = useState<CollectionDetail | null>(null);
   const [error, setError] = useState(false);
   const [showAllTracks, setShowAllTracks] = useState(false);
