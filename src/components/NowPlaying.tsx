@@ -941,7 +941,7 @@ function MobilePlayer() {
     favorites, toggleFavorite,
     queue, index,
     shuffle, repeat, toggleShuffle, cycleRepeat,
-    volume, muted, setVolume, toggleMute,
+    volume, muted, setVolume, toggleMute, batterySaver,
   } = usePlayer(useShallow((s) => ({
     current: s.current, playing: s.playing, position: s.position, duration: s.duration,
     setShowNowPlaying: s.setShowNowPlaying, seek: s.seek, toggle: s.toggle, next: s.next, prev: s.prev,
@@ -950,6 +950,7 @@ function MobilePlayer() {
     queue: s.queue, index: s.index,
     shuffle: s.shuffle, repeat: s.repeat, toggleShuffle: s.toggleShuffle, cycleRepeat: s.cycleRepeat,
     volume: s.volume, muted: s.muted, setVolume: s.setVolume, toggleMute: s.toggleMute,
+    batterySaver: s.batterySaver,
   })));
 
   const [tab, setTab] = useState<MobileTab>("player");
@@ -1116,8 +1117,22 @@ function MobilePlayer() {
         </button>
       </div>
 
-      {/* Spacer — artwork occupies the upper ~57% of the screen */}
-      <div className="min-h-0 flex-1" />
+      {/* Spacer — artwork occupies the upper ~57% of the screen.
+          Battery saver swaps the full-bleed art for a calm centered square cover. */}
+      {batterySaver ? (
+        <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-6 py-3">
+          <Artwork
+            src={current.artwork}
+            alt={current.title}
+            eager
+            size={500}
+            rounded="rounded-2xl"
+            className="aspect-square w-full max-w-[min(78vw,340px)] shadow-[0_20px_60px_rgba(0,0,0,0.6)] ring-1 ring-white/10"
+          />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1" />
+      )}
 
       {/* Title row — copy left, heart + more right (ListenFree layout) */}
       <div className="relative z-10 flex shrink-0 items-center justify-between gap-3 px-5 pb-1">

@@ -294,7 +294,8 @@ body.app-hidden .np-panel-in { animation-play-state: paused !important; }
 /* Battery saver: keep the layout, drop the expensive full-screen blur work. */
 body.battery-saver .np-blur-cascade__layer,
 body.battery-saver .np-blur-cascade__bottom,
-body.battery-saver .np-ambient__wash { display: none !important; }
+body.battery-saver .np-ambient__wash,
+body.battery-saver .np-ambient__art { display: none !important; }
 body.battery-saver .np-ambient__art { filter: none !important; transform: none !important; }
 body.battery-saver .np-marquee,
 body.battery-saver .eqbars > i { animation: none !important; }
