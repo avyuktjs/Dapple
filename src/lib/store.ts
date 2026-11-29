@@ -643,15 +643,38 @@ export const usePlayer = create<State>((set, get) => {
         void a.play();
         return;
       }
-      let nextIndex: number;
+      const cur = get().current;
+      const curNorm = normTitle(cur?.title);
+      const isSameAsCurrent = (t: Track) => {
+        if (!t) return false;
+        if (cur && t.id === cur.id) return true;
+        const n = normTitle(t.title);
+        return !!(curNorm && n && sameSong(curNorm, n));
+      };
+
+      let nextIndex = -1;
       if (shuffle && queue.length > 1) {
-        do nextIndex = Math.floor(Math.random() * queue.length);
-        while (nextIndex === index);
+        // Try to avoid repeating the same song/version in shuffle mode.
+        for (let tries = 0; tries < queue.length; tries++) {
+          nextIndex = Math.floor(Math.random() * queue.length);
+          if (nextIndex === index) continue;
+          if (!isSameAsCurrent(queue[nextIndex])) break;
+        }
+        if (nextIndex === index || nextIndex < 0 || isSameAsCurrent(queue[nextIndex])) {
+          do nextIndex = Math.floor(Math.random() * queue.length);
+          while (nextIndex === index);
+        }
       } else {
         nextIndex = index + 1;
+        // Skip duplicate versions of the same song adjacent in queue.
+        while (nextIndex < queue.length && isSameAsCurrent(queue[nextIndex])) nextIndex++;
       }
       if (nextIndex >= queue.length) {
-        if (repeat === "all") nextIndex = 0;
+        if (repeat === "all") {
+          nextIndex = 0;
+          while (nextIndex < queue.length && nextIndex !== index && isSameAsCurrent(queue[nextIndex])) nextIndex++;
+          if (nextIndex >= queue.length || isSameAsCurrent(queue[nextIndex])) nextIndex = 0;
+        }
         else if (auto && get().autoplay) {
           void get().advanceAutoplay();
           return;
@@ -670,6 +693,7 @@ export const usePlayer = create<State>((set, get) => {
         }
       }
       const track = queue[nextIndex];
+      if (!track) return;
       set({ index: nextIndex, current: track });
       void load(track, true);
     },

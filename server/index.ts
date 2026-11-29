@@ -5,7 +5,8 @@ import fastifyWebsocket from "@fastify/websocket";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
-import type { Collection, Track } from "../shared/types.ts";
+import type { Collection, GenreDetail, Track } from "../shared/types.ts";
+import { GENRES, genreById } from "../shared/genres.ts";
 import { BASE, GEO_IP, jiosaavn } from "./jiosaavn.ts";
 import { deezerRelatedArtists, deezerArtistPicture, resolveJioSaavnArtistId } from "./similar.ts";
 import { lastfmSimilarArtists } from "./lastfm.ts";
@@ -20,7 +21,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
 
 /** Shipped app version — bump alongside android/app/build.gradle versionName. */
-const APP_VERSION = "2.1";
+const APP_VERSION = "6.7";
 
 await app.register(fastifyWebsocket);
 await app.register(fastifyCompress, {
@@ -80,6 +81,8 @@ const searchCache = TTL<{ tracks: Track[]; collections: any[] }>(5 * 60_000);
 const trackCache = TTL<Track>(10 * 60_000);
 const collectionSwr = new Map<string, SwrEntry<any>>();
 const homeSwr = new Map<string, SwrEntry<any>>();
+const genreSwr = new Map<string, SwrEntry<GenreDetail>>();
+const genreCoverCache = new Map<string, { at: number; cover?: string }>();
 const relatedSwr = new Map<string, SwrEntry<{ tracks: Track[] }>>();
 const streamUrlCache = TTL<string>(20 * 60_000);
 const artCache = new Map<string, { at: number; ct: string; buf: Buffer }>();
@@ -96,6 +99,25 @@ const withTimeout = async <T>(p: Promise<T>, ms: number, fallback: T): Promise<T
     if (t) clearTimeout(t);
   }
 };
+
+/** Run async work with a small concurrency ceiling so browse pages never
+ *  stampede the upstream catalog. */
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      out[index] = await fn(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
 
 /**
  * Same-song match across re-uploads: exact, one is a whole-word prefix of the
@@ -596,6 +618,212 @@ app.get("/api/home", async () => {
   }
 });
 
+/** Artwork for the Search page's browse cards. Cached for hours; cards render
+ *  immediately with a gradient/icon while this resolves. */
+app.get("/api/genres", async () => {
+  const now = Date.now();
+  const genres = await mapLimit(GENRES, 6, async (genre) => {
+    const hit = genreCoverCache.get(genre.id);
+    if (hit && now - hit.at < 6 * 60 * 60_000) {
+      return { id: genre.id, cover: hit.cover };
+    }
+    const cover = await withTimeout(
+      jiosaavn.coverFor(genre.coverQuery ?? genre.query).catch(() => undefined),
+      5_000,
+      undefined,
+    );
+    genreCoverCache.set(genre.id, { at: Date.now(), cover });
+    return { id: genre.id, cover };
+  });
+  return { genres };
+});
+
+app.get<{ Params: { id: string } }>("/api/genre/:id", async (req, reply) => {
+  const meta = genreById(req.params.id);
+  if (!meta) return reply.code(404).send({ error: "not_found" });
+  try {
+    return await swr(genreSwr, meta.id, 10 * 60_000, 6 * 60 * 60_000, async () => {
+      const found = await jiosaavn
+        .genreData(meta.query)
+        .catch(() => ({ tracks: [] as Track[], playlists: [] as Collection[], albums: [] as Collection[], artists: [] as Collection[] }));
+
+      const playlists = found.playlists.slice(0, 12);
+      const albums = found.albums.slice(0, 12);
+      const artists = found.artists.slice(0, 12);
+
+      // Prefer editorial playlist tracks — much better quality for genre pages
+      // than raw song-search matches (which often return off-topic instrumentals).
+      let tracks = await jiosaavn
+        .genrePlaylistTracks(playlists, 30, { language: meta.language, query: meta.query })
+        .catch(() => [] as Track[]);
+
+      if (tracks.length < 8) {
+        if (meta.language) {
+          const chart = await jiosaavn.chartTracks(meta.language, 30).catch(() => [] as Track[]);
+          if (chart.length) tracks = chart;
+        } else {
+          // For global genre cards, don't fill with random search results when
+          // playlist extraction was weak; try a safer curated query instead.
+          const fallbackQuery =
+            meta.id === "electronic" ? "edm dance hits" :
+            meta.id === "pop" ? "top pop hits" :
+            meta.id === "hip-hop" ? "rap hits" :
+            meta.id === "r-and-b" ? "r&b hits" :
+            meta.id === "indie" ? "indie pop hits" :
+            meta.id === "rock" ? "rock hits" :
+            meta.id === "lo-fi" ? "lofi beats" :
+            meta.id === "chill" ? "chill pop" :
+            meta.id === "party" ? "dance party hits" :
+            meta.id === "discover" ? "viral hits" :
+            meta.query;
+          if (fallbackQuery !== meta.query) {
+            const alt = await jiosaavn.genreData(fallbackQuery).catch(() => null);
+            if (alt?.playlists?.length) {
+              const altTracks = await jiosaavn
+                .genrePlaylistTracks(alt.playlists, 30, { query: fallbackQuery })
+                .catch(() => [] as Track[]);
+              if (altTracks.length > tracks.length) tracks = altTracks;
+            }
+          }
+
+          const seen = new Set(tracks.map((t) => `${t.title.toLowerCase().trim()}|${t.duration}`));
+          const queryWords = new Set(
+            meta.query
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+              .filter((w) => w.length > 2 && !["hits", "music", "songs", "best", "top", "the", "and"].includes(w)),
+          );
+          for (const t of found.tracks) {
+            const key = `${t.title.toLowerCase().trim()}|${t.duration}`;
+            if (seen.has(key)) continue;
+            const trackLang = (t.language ?? "").toLowerCase();
+            const allowedFillLangs = new Set(["english", "instrumental"]);
+            if (trackLang && !allowedFillLangs.has(trackLang)) continue;
+            const title = t.title.toLowerCase();
+            const words = title.split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+            const overlap = words.filter((w) => queryWords.has(w)).length;
+            if (words.length <= 4 && overlap >= Math.max(1, words.length - 1) && overlap >= queryWords.size) continue;
+            if (/\b(bass boosted|8d audio|slowed\s*\+\s*reverb|ringtone|type beat|remix by dj|lofi mix|lofi flip)\b/i.test(t.title)) continue;
+            seen.add(key);
+            tracks.push(t);
+            if (tracks.length >= 30) break;
+          }
+        }
+      }
+
+      if (tracks.length === 0) {
+        tracks = meta.language
+          ? await jiosaavn.chartTracks(meta.language, 30).catch(() => [] as Track[])
+          : found.tracks.slice(0, 30);
+      }
+
+      if (!meta.language) {
+        const blocked = new Set(["hindi", "punjabi", "tamil", "telugu", "malayalam", "kannada", "bhojpuri", "marathi", "gujarati", "bengali", "haryanvi"]);
+        const preferred = new Set(["english", "instrumental", "korean", "spanish", ""]);
+        const filtered = tracks.filter((t) => {
+          const lang = (t.language ?? "").toLowerCase();
+          if (!lang) return true;
+          if (blocked.has(lang)) return false;
+          if (preferred.has(lang)) return true;
+          return ["pop", "hip-hop", "electronic", "r-and-b", "party"].includes(meta.id);
+        });
+        if (filtered.length >= 8) tracks = filtered;
+      }
+
+      // Lo-fi/Chill should be calm, mostly instrumental/english; DnB/remix/club are wrong.
+      if (meta.id === "lo-fi" || meta.id === "chill") {
+        const bad = /\b(drum\s*&\s*bass|dnb|dubstep|hardstyle|remix|techno|rave|club mix|edm|phonk|trap metal|workout|gym|party|neurofunk|liquid|jungle|breakbeat|dancefloor|dub)\b/i;
+        const badArtist = /\b(chase\b|dimension|sub focus|wilkinson|bou|netsky|camelphat|skrillex|pendulum|reaper|delta heavy|hybrid minds|venbee|goddard|duke & jones|kanine|subsonic|caracal project|ruth royall|fred again|skepta|camo & krooked|mefjus|dj fresh|becky hill)\b/i;
+        const keep = (t: Track) => {
+          const text = `${t.title} ${t.artist} ${t.album ?? ""}`;
+          if (bad.test(text) || badArtist.test(text)) return false;
+          const lang = (t.language ?? "").toLowerCase();
+          if (lang && !["english", "instrumental", ""].includes(lang)) return false;
+          return true;
+        };
+        let good = tracks.filter(keep);
+        if (good.length < 12) {
+          const q = meta.id === "lo-fi" ? "lofi study" : "acoustic chill";
+          const alt = await jiosaavn.genreData(q).catch(() => null);
+          const altTracks = alt?.playlists?.length
+            ? await jiosaavn.genrePlaylistTracks(alt.playlists, 30, { query: q }).catch(() => [] as Track[])
+            : [];
+          const seen = new Set(good.map((t) => `${t.title.toLowerCase().trim()}|${t.duration}`));
+          for (const t of [...altTracks, ...(alt?.tracks ?? [])]) {
+            const key = `${t.title.toLowerCase().trim()}|${t.duration}`;
+            if (seen.has(key) || !keep(t)) continue;
+            seen.add(key);
+            good.push(t);
+            if (good.length >= 30) break;
+          }
+        }
+        if (good.length >= 6) tracks = good;
+      }
+
+      if (meta.id === "discover") {
+        const blocked = new Set(["hindi", "punjabi", "tamil", "telugu", "malayalam", "kannada", "bhojpuri", "marathi", "gujarati", "bengali", "haryanvi"]);
+        const junk = /\b(viral global|global viral|trending sounds|m trending|type beat)\b/i;
+        let filtered = tracks.filter((t) => {
+          const lang = (t.language ?? "").toLowerCase();
+          if (lang && blocked.has(lang)) return false;
+          return !junk.test(`${t.title} ${t.artist}`);
+        });
+        if (filtered.length < 12) {
+          const alt = await jiosaavn.genreData("fresh hits").catch(() => null);
+          const altTracks = alt?.playlists?.length
+            ? await jiosaavn.genrePlaylistTracks(alt.playlists, 30, { query: "fresh hits" }).catch(() => [] as Track[])
+            : [];
+          const seen = new Set(filtered.map((t) => `${t.title.toLowerCase().trim()}|${t.duration}`));
+          for (const t of [...altTracks, ...(alt?.tracks ?? [])]) {
+            const lang = (t.language ?? "").toLowerCase();
+            if (lang && blocked.has(lang)) continue;
+            if (junk.test(`${t.title} ${t.artist}`)) continue;
+            const key = `${t.title.toLowerCase().trim()}|${t.duration}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            filtered.push(t);
+            if (filtered.length >= 30) break;
+          }
+        }
+        if (filtered.length >= 8) tracks = filtered;
+      }
+
+      if (meta.id === "party") {
+        const bad = /\b(nursery|kids|cocomelon|lullaby|rhymes|crazy frog|jingle bell dance|baby shark|greatest dance hits|dance dj)\b/i;
+        let filtered = tracks.filter((t) => !bad.test(`${t.title} ${t.artist}`));
+        if (filtered.length < 10) {
+          const alt = await jiosaavn.genreData("bollywood party hits").catch(() => null);
+          const altTracks = alt?.playlists?.length
+            ? await jiosaavn.genrePlaylistTracks(alt.playlists, 30, { query: "bollywood party hits" }).catch(() => [] as Track[])
+            : [];
+          const seen = new Set(filtered.map((t) => `${t.title.toLowerCase().trim()}|${t.duration}`));
+          for (const t of [...altTracks, ...(alt?.tracks ?? [])]) {
+            const key = `${t.title.toLowerCase().trim()}|${t.duration}`;
+            if (seen.has(key) || bad.test(`${t.title} ${t.artist}`)) continue;
+            seen.add(key);
+            filtered.push(t);
+            if (filtered.length >= 30) break;
+          }
+        }
+        if (filtered.length >= 6) tracks = filtered;
+      }
+
+      const cover = tracks[0]?.artwork ?? playlists[0]?.artwork ?? albums[0]?.artwork;
+      const detail: GenreDetail = {
+        ...meta,
+        cover,
+        tracks: tracks.slice(0, 30),
+        playlists,
+        albums,
+        artists,
+      };
+      return detail;
+    });
+  } catch {
+    return reply.code(502).send({ error: "upstream_failed" });
+  }
+});
+
 app.get<{ Querystring: { language?: string; limit?: string } }>("/api/charts", async (req, reply) => {
   const lang = (req.query.language ?? "hindi").trim();
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 24));
@@ -702,6 +930,10 @@ app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
       return result;
     };
 
+    const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const qCompact = compact(q);
+    const qNorm = normTitle(q);
+
     let result = await runSearch(q);
     if (result.tracks.length === 0) {
       // Drop one word at a time from any position; Indian catalogs index loosely
@@ -732,6 +964,49 @@ app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
         result = { tracks: mergedTracks, collections };
       }
     }
+
+    // Artist-intent boost: when query strongly matches an artist, surface their
+    // songs first and demote unrelated tracks that only match by name/title.
+    const artistMatch = (result.collections ?? []).find((c: any) => {
+      if (c?.kind !== "artist") return false;
+      const cCompact = compact(String(c.title ?? ""));
+      return !!qCompact && (cCompact === qCompact || cCompact.includes(qCompact) || qCompact.includes(cCompact));
+    }) as (Collection & { kind: "artist" }) | undefined;
+
+    if (artistMatch?.id) {
+      const aid = String(artistMatch.id).replace(/^jiosaavn:artist:/, "");
+      const artistTracks = await jiosaavn.artistTracks(aid, 3).catch(() => [] as Track[]);
+      const artistNorm = normTitle(String(artistMatch.title ?? ""));
+      const artistCompact = compact(String(artistMatch.title ?? ""));
+      const isJunkNameMatch = (t: Track) => {
+        const tCompact = compact(t.title);
+        const tNorm = normTitle(t.title);
+        const nameLike = tCompact === qCompact || tCompact === artistCompact || tNorm === qNorm || tNorm === artistNorm;
+        if (!nameLike) return false;
+        const artistHay = compact(`${t.artist} ${t.artistId ?? ""}`);
+        return !artistHay.includes(artistCompact);
+      };
+
+      const seenIds = new Set<string>();
+      const seenTitles: string[] = [];
+      const merged: Track[] = [];
+      const push = (t: Track) => {
+        if (!t?.id || seenIds.has(t.id)) return;
+        const nt = normTitle(t.title);
+        if (nt && seenTitles.some((s) => sameSong(s, nt))) return;
+        seenIds.add(t.id);
+        if (nt) seenTitles.push(nt);
+        merged.push(t);
+      };
+
+      for (const t of artistTracks) push(t);
+      for (const t of result.tracks) {
+        if (isJunkNameMatch(t)) continue;
+        push(t);
+      }
+      result = { ...result, tracks: merged };
+    }
+
     searchCache.set(cacheKey, result);
     return result;
   } catch {

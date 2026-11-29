@@ -206,6 +206,41 @@ export default function CollectionPage() {
       )}
 
       {/* Featuring / extra shelves */}
+      {isArtist && (data.playlists?.length ?? 0) > 0 && (
+        <section className="min-w-0">
+          <div className="mb-2.5 flex items-baseline justify-between px-1">
+            <h2 className="text-[15px] font-semibold tracking-tight">Playlists</h2>
+            <p className="text-[10.5px] uppercase tracking-wider text-mute">{data.playlists!.length}</p>
+          </div>
+          <HScroller className="no-scrollbar -mx-2 flex gap-3 overflow-x-auto px-2 pb-2">
+            {data.playlists!.map((c) => (
+              <button
+                key={`pl-${c.id}`}
+                onClick={() => {
+                  const parts = c.id.split(":");
+                  if (parts.length === 3) navigate(`/collection/${parts[1]}/${parts[2]}`);
+                }}
+                className="group w-[150px] shrink-0 text-left md:w-[164px]"
+              >
+                <div className="relative aspect-square overflow-hidden rounded-xl bg-white/[0.03] ring-1 ring-white/10 transition-[transform,box-shadow,ring-color] duration-300 ease-out group-hover:-translate-y-1 group-hover:ring-white/20 group-hover:shadow-[0_12px_28px_-16px_rgba(0,0,0,0.85)]">
+                  <Artwork
+                    src={c.artwork}
+                    alt={c.title}
+                    className="h-full w-full transition duration-500 ease-out group-hover:scale-[1.04]"
+                    rounded="rounded-xl"
+                  />
+                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+                </div>
+                <p className="mt-2 truncate text-[12.5px] font-medium text-white/90 transition-colors duration-200 group-hover:text-white">{c.title}</p>
+                <p className="truncate text-[10.5px] text-mute">
+                  {[c.subtitle, c.trackCount ? `${c.trackCount} songs` : null].filter(Boolean).join(" • ")}
+                </p>
+              </button>
+            ))}
+          </HScroller>
+        </section>
+      )}
+
       {isArtist && (data.appearsOn?.length ?? 0) > 0 && (
         <section className="min-w-0">
           <div className="mb-2.5 flex items-baseline justify-between px-1">

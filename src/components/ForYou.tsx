@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CalendarDays,
@@ -48,7 +48,6 @@ function collectionUrl(id: string) {
 }
 
 const tasteKey = (language?: string | null) => `dapple:taste:${(language || "default").toLowerCase()}`;
-const TASTE_MAX_AGE = 6 * 60 * 60 * 1000;
 
 /** Keep a few songs per artist/album so one movie or artist can't flood a mix. */
 function diverse(tracks: Track[], limit: number, maxArtist = 2, maxAlbum = 1): Track[] {
@@ -68,13 +67,84 @@ function diverse(tracks: Track[], limit: number, maxArtist = 2, maxAlbum = 1): T
   return out;
 }
 
-function loadStoredTaste(language?: string | null): { at: number; historyCount: number; taste: Taste } | null {
+type Scored = { track: Track; score: number; user: boolean };
+
+/**
+ * Study the listener: a play is worth most when it just happened, repeats add
+ * up, favourites are a strong signal, and charts only fill the gaps. This is
+ * recalculated after every play, so the shelves move with the user instantly.
+ */
+function scoreListening(
+  history: { track: Track; playedAt: number }[],
+  favorites: Track[],
+  chartPool: Track[],
+): Scored[] {
+  const scores = new Map<string, Scored>();
+  const now = Date.now();
+  const add = (track: Track, weight: number, user: boolean) => {
+    if (!track?.id) return;
+    const entry = scores.get(track.id) ?? { track, score: 0, user };
+    entry.score += weight;
+    entry.user = entry.user || user;
+    if (!entry.track.artwork && track.artwork) entry.track = track;
+    scores.set(track.id, entry);
+  };
+  for (const h of history) {
+    const ageHours = Math.max(0, (now - h.playedAt) / 3_600_000);
+    // ~33h half-life: last week still counts, but today leads.
+    add(h.track, 6 * Math.exp(-ageHours / 48) + 0.5, true);
+  }
+  for (const t of favorites) add(t, 4, true);
+  for (const t of chartPool) add(t, 0.5, false);
+  return [...scores.values()].sort((a, b) => b.score - a.score);
+}
+
+function loadStoredTaste(language?: string | null): Taste | null {
   try {
     const raw = localStorage.getItem(tasteKey(language));
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.taste?.yourMix?.length ? parsed.taste : null;
   } catch {
     return null;
   }
+}
+
+/* Cached lookups: after the first build, a new play rebuilds the shelves from
+   memory instead of re-fetching every artist/related track. */
+const chartCache = new Map<string, { at: number; tracks: Track[] }>();
+const artistCache = new Map<string, CollectionDetail | null>();
+const relatedCache = new Map<string, Track[]>();
+const albumCache = new Map<string, CollectionDetail | null>();
+
+async function getCharts(language: string): Promise<Track[]> {
+  const hit = chartCache.get(language);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.tracks;
+  const tracks = (await api.charts(language, 30).catch(() => ({ tracks: [] as Track[] }))).tracks ?? [];
+  chartCache.set(language, { at: Date.now(), tracks });
+  return tracks;
+}
+
+async function getArtist(id: string): Promise<CollectionDetail | null> {
+  if (artistCache.has(id)) return artistCache.get(id) ?? null;
+  const detail = await api.collection(`jiosaavn:artist:${id}`).catch(() => null);
+  artistCache.set(id, detail);
+  return detail;
+}
+
+async function getRelated(track: Track): Promise<Track[]> {
+  const key = track.id || `${track.title}|${track.artist}`;
+  if (relatedCache.has(key)) return relatedCache.get(key) ?? [];
+  const tracks = (await api.related(track).catch(() => ({ tracks: [] as Track[] }))).tracks ?? [];
+  relatedCache.set(key, tracks);
+  return tracks;
+}
+
+async function getAlbum(id: string): Promise<CollectionDetail | null> {
+  if (albumCache.has(id)) return albumCache.get(id) ?? null;
+  const detail = await api.collection(id).catch(() => null);
+  albumCache.set(id, detail);
+  return detail;
 }
 
 export function ForYou({ language }: { language?: string | null }) {
@@ -83,134 +153,119 @@ export function ForYou({ language }: { language?: string | null }) {
   const favorites = usePlayer((s) => s.favorites);
   const libraryVersion = usePlayer((s) => s.libraryVersion);
   const playCollection = usePlayer((s) => s.playCollection);
-  const [taste, setTaste] = useState<Taste>(empty);
-  const [loading, setLoading] = useState(true);
+  // Show the last computed shelves immediately; a refresh follows shortly.
+  const [taste, setTaste] = useState<Taste>(() => loadStoredTaste(language) ?? empty);
 
   const recent = useMemo(() => dedupe(history.map((h) => h.track)), [history]);
-  const dataRef = useRef({ recent, favorites, historyCount: history.length });
-  dataRef.current = { recent, favorites, historyCount: history.length };
 
   useEffect(() => {
     let cancelled = false;
-    // Daily-mix behaviour: keep the shelves for up to 6 hours, or until the
-    // listener has played 5 more songs — not on every single play.
-    const stored = loadStoredTaste(language);
-    if (stored?.taste?.yourMix?.length &&
-        Date.now() - stored.at < TASTE_MAX_AGE &&
-        history.length - stored.historyCount < 5) {
-      setTaste(stored.taste);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const { recent, favorites, historyCount } = dataRef.current;
+    // Debounce so rapid plays/track changes produce one rebuild, not a storm.
+    const timer = window.setTimeout(() => {
+      const run = async () => {
+        const india = navigator.language.toLowerCase().startsWith("hi") ||
+          /asia\/(kolkata|calcutta)/i.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
+        const activeLanguage = (language || recent.find((t) => t.language)?.language || (india ? "hindi" : "english")).toLowerCase();
+        const chartTracks = dedupe(await getCharts(activeLanguage));
+        const languageTracks = chartTracks.filter((t) => (t.language || activeLanguage).toLowerCase() === activeLanguage);
+        const chartPool = languageTracks.length >= 6 ? languageTracks : chartTracks;
 
-    const run = async () => {
-      const india = navigator.language.toLowerCase().startsWith("hi") ||
-        /asia\/(kolkata|calcutta)/i.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
-      const activeLanguage = (language || recent.find((t) => t.language)?.language || (india ? "hindi" : "english")).toLowerCase();
-      const chartResult = await api.charts(activeLanguage, 30).catch(() => ({ tracks: [] as Track[] }));
-      const chartTracks = dedupe(chartResult.tracks ?? []);
-      const languageTracks = chartTracks.filter((t) => (t.language || activeLanguage).toLowerCase() === activeLanguage);
-      const chartPool = languageTracks.length >= 6 ? languageTracks : chartTracks;
-      // If a language chip is selected, the mix follows that language; the
-      // listener's own plays in that language still lead it.
-      const ownTracks = recent.filter((t) => (t.language || activeLanguage).toLowerCase() === activeLanguage);
-      const baseRecent = ownTracks.length ? ownTracks : (recent.length ? recent : chartPool.slice(0, 4));
-      const baseFavorites = favorites.length ? favorites : chartPool.slice(4, 10);
+        const scored = scoreListening(history, favorites, chartPool);
+        // The listener's own plays/favourites always lead, in any language;
+        // language charts only fill the gaps.
+        const own = scored.filter((s) => s.user);
+        const rankedSource = own.length ? own : scored;
+        const ranked = rankedSource.map((s) => s.track);
+        const baseFavorites = favorites.length ? favorites : chartPool.slice(4, 10);
 
-      // Taste profile: recent plays count most, then favorites, then charts.
-      const counts = new Map<string, { name: string; id?: string; count: number }>();
-      const addArtist = (t: Track, weight: number) => {
-        const name = (t.artist || "").split(",")[0].trim();
-        if (!name) return;
-        const key = name.toLowerCase();
-        const entry = counts.get(key) ?? { name, id: t.artistId || t.artists?.[0]?.id, count: 0 };
-        entry.count += weight;
-        counts.set(key, entry);
+        // Artists are ranked by the same score, so "popular stations" and
+        // "more like your artists" follow the last thing the listener played.
+        const counts = new Map<string, { name: string; id?: string; score: number }>();
+        const addArtist = (t: Track, weight: number) => {
+          const name = (t.artist || "").split(",")[0].trim();
+          if (!name) return;
+          const key = name.toLowerCase();
+          const entry = counts.get(key) ?? { name, id: t.artistId || t.artists?.[0]?.id, score: 0 };
+          entry.score += weight;
+          counts.set(key, entry);
+        };
+        for (const s of rankedSource) addArtist(s.track, s.score);
+        const topArtists = [...counts.values()].sort((a, b) => b.score - a.score).slice(0, 8);
+
+        const seeds = dedupe([...ranked.slice(0, 3), ...baseFavorites.slice(0, 1)]).slice(0, 3);
+        const albumIds = [...new Set(
+          [...ranked, ...baseFavorites]
+            .map((t) => t.collectionId ?? "")
+            .filter((id) => id.startsWith("jiosaavn:album:")),
+        )].slice(0, 4);
+
+        const [artistRes, relatedRes, albumRes] = await Promise.allSettled([
+          Promise.all(topArtists.filter((a) => a.id).slice(0, 6).map((a) => getArtist(a.id!))),
+          Promise.all(seeds.map((t) => getRelated(t))),
+          Promise.all(albumIds.map((id) => getAlbum(id))),
+        ]);
+        if (cancelled) return;
+
+        const artistDetails = artistRes.status === "fulfilled"
+          ? artistRes.value.filter((d): d is CollectionDetail => !!d?.tracks?.length)
+          : [];
+        const related = relatedRes.status === "fulfilled" ? relatedRes.value.flat() : [];
+        const albums = albumRes.status === "fulfilled"
+          ? albumRes.value.filter((d): d is CollectionDetail => !!d?.tracks?.length)
+          : [];
+
+        const artistTracks = dedupe(artistDetails.flatMap((d) => d.tracks));
+        const yourMix = diverse(
+          [...ranked, ...related, ...baseFavorites, ...artistTracks, ...chartPool],
+          30,
+          6,
+          2,
+        );
+        const mixIds = new Set(yourMix.map((t) => t.id));
+        const moreArtists = dedupeCollections(artistDetails.flatMap((d) => d.relatedArtists ?? []));
+        const stations: RadioStation[] = artistDetails.map((d) => ({
+          name: d.title,
+          artwork: d.artwork,
+          id: d.id,
+          tracks: diverse([...ranked.filter((t) => (t.artist || "").includes(d.title.split(",")[0])), ...d.tracks, ...related], 18, 3, 2),
+        }));
+        for (const t of chartPool) {
+          if (stations.length >= 8) break;
+          const name = (t.artist || "").split(",")[0].trim();
+          if (!name || stations.some((s) => s.name.toLowerCase() === name.toLowerCase())) continue;
+          stations.push({
+            name,
+            artwork: t.artwork,
+            id: t.artistId,
+            tracks: diverse([...chartPool.filter((x) => (x.artist || "").includes(name)), ...related], 18, 3, 2),
+          });
+        }
+
+        const next: Taste = {
+          yourMix,
+          immersing: diverse([...baseFavorites, ...ranked, ...related, ...yourMix], 20, 2, 1),
+          stations,
+          albums,
+          moreArtists,
+          inspired: diverse(related, 16, 2, 1),
+          recommended: diverse(chartPool.filter((t) => !mixIds.has(t.id)), 14, 2, 1),
+        };
+        try {
+          localStorage.setItem(tasteKey(language), JSON.stringify({ at: Date.now(), taste: next }));
+        } catch { /* storage full or unavailable — in-memory state still works */ }
+        if (!cancelled) setTaste(next);
       };
-      for (const t of baseRecent) addArtist(t, 3);
-      for (const t of baseFavorites) addArtist(t, 2);
-      for (const t of chartPool) addArtist(t, 1);
-      const topArtists = [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 8);
-      const seeds = dedupe([...baseRecent.slice(0, 3), ...baseFavorites.slice(0, 1)]).slice(0, 3);
-      const albumIds = [...new Set(
-        [...baseRecent, ...baseFavorites]
-          .map((t) => t.collectionId ?? "")
-          .filter((id) => id.startsWith("jiosaavn:album:")),
-      )].slice(0, 4);
 
-      const [artistRes, relatedRes, albumRes] = await Promise.allSettled([
-        Promise.all(topArtists.filter((a) => a.id).slice(0, 6).map((a) => api.collection(`jiosaavn:artist:${a.id}`))),
-        Promise.all(seeds.map((t) => api.related(t))),
-        Promise.all(albumIds.map((id) => api.collection(id))),
-      ]);
-      if (cancelled) return;
+      void run().catch(() => { /* keep the previous shelves on failure */ });
+    }, 250);
 
-      const artistDetails = artistRes.status === "fulfilled"
-        ? artistRes.value.filter((d): d is CollectionDetail => !!d?.tracks?.length)
-        : [];
-      const related = relatedRes.status === "fulfilled" ? relatedRes.value.flatMap((r) => r.tracks ?? []) : [];
-      const albums = albumRes.status === "fulfilled"
-        ? albumRes.value.filter((d): d is CollectionDetail => !!d?.tracks?.length)
-        : [];
-
-      const artistTracks = dedupe(artistDetails.flatMap((d) => d.tracks));
-      // What you listened to and songs like it come first; artist catalogue and
-      // charts only fill the rest, with caps so one film/artist can't take over.
-      // Lots of songs from the artist you listen to, but spread across albums
-      // so a single film can't take over the mix.
-      const yourMix = diverse(
-        [...baseRecent, ...related, ...baseFavorites, ...artistTracks, ...chartPool],
-        30,
-        6,
-        2,
-      );
-      const mixIds = new Set(yourMix.map((t) => t.id));
-      const moreArtists = dedupeCollections(artistDetails.flatMap((d) => d.relatedArtists ?? []));
-      const stations: RadioStation[] = artistDetails.map((d) => ({
-        name: d.title,
-        artwork: d.artwork,
-        id: d.id,
-        tracks: diverse([...baseRecent.filter((t) => (t.artist || "").includes(d.title.split(",")[0])), ...d.tracks, ...related], 18, 3, 2),
-      }));
-      // Top up stations from chart artists when few artist pages were available.
-      for (const t of chartPool) {
-        if (stations.length >= 8) break;
-        const name = (t.artist || "").split(",")[0].trim();
-        if (!name || stations.some((s) => s.name.toLowerCase() === name.toLowerCase())) continue;
-        stations.push({
-          name,
-          artwork: t.artwork,
-          id: t.artistId,
-          tracks: diverse([...chartPool.filter((x) => (x.artist || "").includes(name)), ...related], 18, 3, 2),
-        });
-      }
-
-      const next: Taste = {
-        yourMix,
-        immersing: diverse([...baseFavorites, ...baseRecent, ...related, ...yourMix], 20, 2, 1),
-        stations,
-        albums,
-        moreArtists,
-        inspired: diverse(related, 16, 2, 1),
-        recommended: diverse(chartPool.filter((t) => !mixIds.has(t.id)), 14, 2, 1),
-      };
-      try {
-        localStorage.setItem(tasteKey(language), JSON.stringify({ at: Date.now(), historyCount, taste: next }));
-      } catch { /* storage full or unavailable — in-memory state still works */ }
-      if (!cancelled) {
-        setTaste(next);
-        setLoading(false);
-      }
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
     };
+  }, [history, favorites, language, libraryVersion, recent]);
 
-    void run().catch(() => { if (!cancelled) { setTaste(empty); setLoading(false); } });
-    return () => { cancelled = true; };
-  }, [history.length, favorites.length, language, libraryVersion]);
-
-  // Keep the current shelves visible while a refresh is in flight — never blank the page.
-  if (loading && !taste.yourMix.length && !taste.albums.length) return null;
+  if (!taste.yourMix.length && !taste.albums.length) return null;
 
   return (
     <div className="space-y-10">
@@ -284,7 +339,7 @@ export function ForYou({ language }: { language?: string | null }) {
               <button key={a.id} onClick={() => navigate(collectionUrl(a.id))} className="w-[150px] shrink-0 text-left sm:w-[164px]">
                 <Artwork src={a.artwork} alt={a.title} rounded="rounded-xl" className="aspect-square w-full" />
                 <p className="mt-2 truncate text-[11px] uppercase tracking-widest text-white/60">{a.subtitle}</p>
-                <p className="truncate text-[13px] font-semibold text-white">{a.title}</p>
+                <p className="mt-0.5 truncate text-[13px] font-semibold text-white">{a.title}</p>
               </button>
             ))}
           </HScroller>

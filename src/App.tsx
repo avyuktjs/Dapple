@@ -6,6 +6,7 @@ import { usePlayer } from "./lib/store";
 
 const HomePage = lazy(() => import("./pages/Home"));
 const SearchPage = lazy(() => import("./pages/Search"));
+const GenrePage = lazy(() => import("./pages/Genre"));
 const LibraryPage = lazy(() => import("./pages/Library"));
 const PlayerPage = lazy(() => import("./pages/Player"));
 const CollectionPage = lazy(() => import("./pages/Collection"));
@@ -52,6 +53,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/genre/:id" element={<GenrePage />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/collection/:id" element={<CollectionPage />} />
           <Route path="/collection/:type/:id" element={<CollectionPage />} />

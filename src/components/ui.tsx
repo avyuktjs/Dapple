@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Link, useNavigate } from "react-router-dom";
-import { Play, MoreHorizontal, Heart, ListPlus, ListMusic, Plus, Check, Download, ChevronRight, ChevronLeft, Disc3, Mic2, Share2 } from "lucide-react";
+import { Play, MoreHorizontal, Heart, ListPlus, ListMusic, Plus, Check, Download, ChevronRight, ChevronLeft, Disc3, Mic2, Music2, Share2 } from "lucide-react";
 import { Show, useAuth, useClerk } from "capacitor-clerk";
 import type { Collection, Track } from "../../shared/types";
 import { api, artUrl, streamUrl } from "../lib/api";
@@ -110,33 +110,38 @@ export function Artwork({
       ? artUrl(sized!)
       : sized
     : src;
+  // JioSaavn editorial covers often include a branded top strip; zoom/crop it out.
+  const editorial = /c\.saavncdn\.com\/editorial\//.test(src ?? "");
   useEffect(() => {
     setFailed(false);
     setDirectFailed(false);
   }, [src]);
   if (src && !failed) {
     return (
-      <img
-        src={resolvedSrc}
-        alt={alt}
-        loading={eager ? "eager" : "lazy"}
-        fetchPriority={eager ? "high" : "auto"}
-        decoding="async"
-        referrerPolicy="no-referrer"
-        draggable={false}
-        onError={() => {
-          if (remote && !directFailed) setDirectFailed(true);
-          else setFailed(true);
-        }}
-        className={`${rounded} select-none bg-white/[0.04] object-cover ${className}`}
-      />
+      <div className={`${rounded} overflow-hidden bg-white/[0.04] ${className}`}>
+        <img
+          src={resolvedSrc}
+          alt={alt}
+          loading={eager ? "eager" : "lazy"}
+          fetchPriority={eager ? "high" : "auto"}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          draggable={false}
+          onError={() => {
+            if (remote && !directFailed) setDirectFailed(true);
+            else setFailed(true);
+          }}
+          className={`h-full w-full select-none object-cover ${editorial ? "origin-[center_68%] scale-[1.18]" : ""}`}
+        />
+      </div>
     );
   }
-  // No artwork (or every source failed) → Dapple Music's own icon, never a broken image.
-  // Liquid glass / glassmorphism look — pure CSS, minimal RAM.
+  // No artwork / load failure → neutral placeholder, never a branded logo.
   return (
-    <div className={`${rounded} grid place-items-center overflow-hidden bg-white/[0.02] backdrop-blur-md border border-white/5 ${className}`}>
-      <img src="/icon.png" alt="Dapple Music" className="h-full w-full object-cover" />
+    <div
+      className={`${rounded} grid place-items-center overflow-hidden border border-white/5 bg-gradient-to-br from-white/[0.08] to-white/[0.02] ${className}`}
+    >
+      <Music2 size={24} strokeWidth={1.5} className="text-white/35" />
     </div>
   );
 }

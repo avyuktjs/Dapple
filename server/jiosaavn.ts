@@ -385,6 +385,136 @@ export const jiosaavn = {
     return { tracks, collections };
   },
 
+  /**
+   * Lean category search: four calls in parallel instead of the six-way
+   * catalog search. Used by genre pages, where extra result pages only add
+   * latency without improving the shelves.
+   */
+  genreData: async (
+    query: string,
+  ): Promise<{
+    tracks: Track[];
+    playlists: Collection[];
+    albums: Collection[];
+    artists: Collection[];
+  }> => {
+    const [songsRes, playlistsRes, albumsRes, artistsRes] = await Promise.allSettled([
+      fetchJson(apiUrl("search.getResults", { q: query, p: 1, n: 30, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getPlaylistResults", { q: query, p: 1, n: 12, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getAlbumResults", { q: query, p: 1, n: 12, ctx: "web6dot0", api_version: 4 })),
+      fetchJson(apiUrl("search.getArtistResults", { q: query, p: 1, n: 10, ctx: "web6dot0", api_version: 4 })),
+    ]);
+
+    const tracks: Track[] = [];
+    const seenTracks = new Set<string>();
+    if (songsRes.status === "fulfilled") {
+      for (const result of songsRes.value?.results ?? []) {
+        const track = toTrack(searchResultToSong(result));
+        const key = `${track.title.toLowerCase().trim()}|${track.duration}`;
+        if (seenTracks.has(key)) continue;
+        seenTracks.add(key);
+        tracks.push(track);
+      }
+    }
+
+    const unique = (items: Collection[]) => {
+      const seen = new Set<string>();
+      return items.filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+    };
+
+    return {
+      tracks,
+      playlists: unique(
+        playlistsRes.status === "fulfilled"
+          ? (playlistsRes.value?.results ?? []).map(mapPlaylistCollection)
+          : [],
+      ),
+      albums: unique(
+        albumsRes.status === "fulfilled"
+          ? (albumsRes.value?.results ?? []).map(mapAlbumCollection)
+          : [],
+      ),
+      artists: unique(
+        artistsRes.status === "fulfilled"
+          ? (artistsRes.value?.results ?? []).map(mapArtistCollection)
+          : [],
+      ),
+    };
+  },
+
+  /**
+   * Pull curated tracks from the top playlists for a genre query. Playlist
+   * tracks are editorially selected, so they are much higher quality than raw
+   * song-search matches for broad genre/category pages.
+   */
+  genrePlaylistTracks: async (
+    playlists: Collection[],
+    limit = 30,
+    opts?: { language?: string; query?: string },
+  ): Promise<Track[]> => {
+    const ids = playlists
+      .map((p) => (p.id.startsWith("jiosaavn:playlist:") ? p.id.slice("jiosaavn:playlist:".length) : ""))
+      .filter(Boolean)
+      .slice(0, 4);
+    if (!ids.length) return [];
+
+    const lang = opts?.language?.toLowerCase().trim();
+    const query = String(opts?.query ?? "").toLowerCase();
+    const queryWords = new Set(
+      query
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length > 2 && !["hits", "music", "songs", "best", "top", "the", "and"].includes(w)),
+    );
+    const globalCategory = !lang;
+    const preferredGlobalLangs = new Set(["english", "instrumental", ""]);
+    const isJunk = (t: Track) => {
+      const title = normKey(t.title);
+      if (!title) return true;
+      const text = `${t.title} ${t.artist}`;
+      if (queryWords.size > 0) {
+        const words = title.split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+        const overlap = words.filter((w) => queryWords.has(w)).length;
+        if (words.length <= 4 && overlap >= Math.max(1, words.length - 1) && overlap >= queryWords.size) return true;
+      }
+      if (/\b(bass boosted|8d audio|slowed\s*\+\s*reverb|ringtone|type beat|remix by dj|lofi mix|lofi flip|viral global|global viral|trending sounds|m trending|greatest dance hits)\b/i.test(text)) return true;
+      if (/\b(jackpot|north|tranzform|lizard|see it in your eyes)\b/i.test(t.title) && /edm|dance hits|electronic dance/i.test(`${query} ${t.artist} ${t.album ?? ""}`)) return true;
+      return false;
+    };
+
+    const out: Track[] = [];
+    const seen = new Set<string>();
+    const artistCount = new Map<string, number>();
+    const details = await Promise.allSettled(ids.map((id) => jiosaavn.collection(`playlist:${id}`)));
+
+    for (const res of details) {
+      if (res.status !== "fulfilled") continue;
+      for (const t of res.value.tracks ?? []) {
+        const key = `${normKey(t.title)}|${t.duration}`;
+        if (seen.has(key)) continue;
+        if (isJunk(t)) continue;
+        const trackLang = (t.language ?? "").toLowerCase();
+        if (lang && trackLang && trackLang !== lang) continue;
+        if (globalCategory && trackLang && !preferredGlobalLangs.has(trackLang)) {
+          // For global genre cards, avoid regional drift unless it's a clearly matching global genre.
+          const globalOk = /pop|hip hop|r&b|indie|rock|electronic|edm|lofi|chill|party|dance|jazz|metal|classical/.test(query);
+          if (globalOk) continue;
+        }
+        const artistKey = String(t.artistId ?? t.artist?.split(",")[0] ?? "").toLowerCase().trim();
+        const count = artistCount.get(artistKey) ?? 0;
+        if (count >= 3) continue;
+        seen.add(key);
+        artistCount.set(artistKey, count + 1);
+        out.push(t);
+        if (out.length >= limit) return out;
+      }
+    }
+    return out;
+  },
+
   /** Lean artist-only search: one upstream call instead of the six-way catalog search. */
   searchArtists: async (query: string): Promise<Collection[]> => {
     const res = await fetchJson(
@@ -558,6 +688,37 @@ export const jiosaavn = {
     return out;
   },
 
+  /**
+   * One lightweight lookup for a browse card's artwork. Playlist covers are
+   * editorial and consistently square, so prefer those; albums are the
+   * fallback when a query only has releases.
+   */
+  coverFor: async (query: string): Promise<string | undefined> => {
+    try {
+      const res = await fetchJson(
+        apiUrl("search.getPlaylistResults", { q: query, p: 1, n: 3, ctx: "web6dot0", api_version: 4 }),
+      );
+      for (const playlist of res?.results ?? []) {
+        const cover = art(playlist?.image);
+        if (cover) return cover;
+      }
+    } catch {
+      /* fall through to albums */
+    }
+    try {
+      const res = await fetchJson(
+        apiUrl("search.getAlbumResults", { q: query, p: 1, n: 3, ctx: "web6dot0", api_version: 4 }),
+      );
+      for (const album of res?.results ?? []) {
+        const cover = art(album?.image);
+        if (cover) return cover;
+      }
+    } catch {
+      /* no artwork is a valid outcome */
+    }
+    return undefined;
+  },
+
   collection: async (id: string): Promise<CollectionDetail> => {
     if (id.startsWith("album:")) {
       const aid = id.slice("album:".length);
@@ -699,6 +860,36 @@ export const jiosaavn = {
       const topTracks = songs.map(toTrack);
       const thisIs = topTracks.slice(0, 12);
 
+      // Artist playlists like "Let's Play - <Artist>" are useful and currently missing.
+      const artistName = decode(data?.name ?? "").trim();
+      let artistPlaylists: Collection[] = [];
+      if (artistName) {
+        try {
+          const plRes = await fetchJson(
+            apiUrl("search.getPlaylistResults", { q: artistName, p: 1, n: 20, ctx: "web6dot0", api_version: 4 }),
+          );
+          const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+          const needle = norm(artistName);
+          const seenPl = new Set<string>();
+          artistPlaylists = (plRes?.results ?? [])
+            .map(mapPlaylistCollection)
+            .filter((pl: Collection) => {
+              if (!pl?.id || seenPl.has(pl.id)) return false;
+              const title = norm(pl.title);
+              const sub = norm(pl.subtitle ?? "");
+              const hay = `${title} ${sub}`;
+              if (!hay.includes(needle)) return false;
+              // Avoid random user playlists; keep editorial/artist-centric ones.
+              if (!/(let'?s\s*play|best of|hits|essentials|mix|collection|top songs|songs|radio)/i.test(pl.title)) return false;
+              seenPl.add(pl.id);
+              return true;
+            })
+            .slice(0, 12);
+        } catch {
+          artistPlaylists = [];
+        }
+      }
+
       return {
         id: `jiosaavn:artist:${aid}`,
         source: "jiosaavn",
@@ -711,6 +902,7 @@ export const jiosaavn = {
         eps,
         singles,
         appearsOn: [] as Collection[],
+        playlists: artistPlaylists,
         thisIs,
         meta: {
           followers: Number(data?.follower_count) || undefined,

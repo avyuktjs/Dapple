@@ -2,6 +2,8 @@ import { authHeaders } from "./auth";
 import type {
   Collection,
   CollectionDetail,
+  GenreCover,
+  GenreDetail,
   ImportedPlaylist,
   Lyrics,
   Playlist,
@@ -75,6 +77,8 @@ export const api = {
   },
   charts: (language = "hindi", limit = 24) =>
     json<{ tracks: Track[]; language: string }>(`/api/charts?language=${encodeURIComponent(language)}&limit=${limit}`),
+  genreCovers: () => json<{ genres: GenreCover[] }>("/api/genres"),
+  genre: (id: string) => json<GenreDetail>(`/api/genre/${encodeURIComponent(id)}`),
   popularAlbums: (country = "us") => json<PopularAlbum[]>(`/api/popular-albums?country=${country}`),
   search: (q: string) => json<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`),
   related: (t: Track) =>

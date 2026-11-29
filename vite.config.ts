@@ -51,7 +51,7 @@ export default defineConfig({
           {
             urlPattern: ({ url, request }) =>
               request.method === "GET" &&
-              /^\/api\/(playlists|favorites|history|tracks\/|charts|home|collections\/)/.test(url.pathname),
+              /^\/api\/(playlists|favorites|history|tracks\/|charts|home|collections\/|genres|genre\/)/.test(url.pathname),
             handler: "NetworkFirst",
             options: {
               cacheName: "dapple-api-cache",

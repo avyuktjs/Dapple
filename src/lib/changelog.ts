@@ -10,6 +10,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    title: "6.7 — Banner polish + reload fix + player spacing (final bump)",
+    date: "2026-11-28",
+    changes: [
+      "Update prompt reload now bypasses the service worker cache so the new bundle actually loads",
+      "NowPlaying mobile bottom tabs (Queue / Lyrics / Info): tightened spacing",
+      "Load time: Google Fonts stylesheet is now non-blocking; first contentful paint dropped from ~1.48s to ~1.04s",
+      "Leaving the site mid-play now warns: 'Changes may not have been saved.' — only while music is playing",
+      "Discord Rich Presence: now-playing pushed to local Discord desktop",
+      "Artist pages: co-credits fallback + discography fixes",
+      "Autoplay: popularity ranking, consensus waves, album caps",
+      "NowPlaying prev/play/next controls: tightened spacing",
+      "Update banner: mobile-only (hidden on desktop ≥md)",
+    ],
+  },
+  {
     title: "2.1 — Banner polish + reload fix + player spacing",
     date: "2026-11-28",
     changes: [
@@ -190,4 +205,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 /** Current app version displayed in the UI footer. */
-export const APP_VERSION = "2.1";
+export const APP_VERSION = "6.7";

@@ -105,12 +105,41 @@ export interface SearchResult {
   collections: Collection[];
 }
 
+/** A browse category shown on Search and rendered as its own page. */
+export interface GenreMeta {
+  id: string;
+  title: string;
+  description: string;
+  /** Catalog query used to build the category page. */
+  query: string;
+  /** Optional query used only for the browse-card artwork. */
+  coverQuery?: string;
+  /** When set, the category also pulls its top tracks from language charts. */
+  language?: string;
+  /** Two-stop gradient used by the browse card and the page hero. */
+  colors: [string, string];
+}
+
+export interface GenreCover {
+  id: string;
+  cover?: string;
+}
+
+export interface GenreDetail extends GenreMeta {
+  cover?: string;
+  tracks: Track[];
+  playlists: Collection[];
+  albums: Collection[];
+  artists: Collection[];
+}
+
 export interface CollectionDetail extends Collection {
   tracks: Track[];
   albums?: Collection[];
   eps?: Collection[];
   singles?: Collection[];
   appearsOn?: Collection[];
+  playlists?: Collection[];
   thisIs?: Track[];
   relatedArtists?: Collection[];
   fansAlsoLike?: Collection[];

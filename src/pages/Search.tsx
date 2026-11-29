@@ -1,29 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search as SearchIcon, X, Loader2, Sparkles, Play, Music2, Headphones, Heart, Moon, Disc3, PartyPopper, Mic2 } from "lucide-react";
+import { Search as SearchIcon, X, Loader2 } from "lucide-react";
 import type { Collection, Track } from "../../shared/types";
+import { GENRES } from "../../shared/genres";
 import { api } from "../lib/api";
+import { collectionPath } from "../lib/paths";
 import { dedupeSongVersions, usePlayer } from "../lib/store";
 import { Empty, MediaCard, Shelf, TrackRow } from "../components/ui";
+import { BrowseCard } from "../components/BrowseCard";
 
-const WIDGETS: {
-  title: string;
-  sub: string;
-  query: string;
-  tag: string;
-  icon: typeof Sparkles;
-  accent: string;
-  hover: string;
-}[] = [
-  { title: "New drops", sub: "Fresh this week", query: "new songs 2026", tag: "New", icon: Sparkles, accent: "text-[#e5e26b]", hover: "group-hover:bg-white/[0.04]" },
-  { title: "Pop", sub: "Hooks & highlights", query: "pop hits", tag: "Pop", icon: Music2, accent: "text-[#e78fa2]", hover: "group-hover:bg-white/[0.04]" },
-  { title: "Hip-Hop", sub: "Bars and bounce", query: "hip hop", tag: "Hip-Hop", icon: Mic2, accent: "text-[#d2d2d8]", hover: "group-hover:bg-white/[0.04]" },
-  { title: "Chill", sub: "Low lights, easy tempo", query: "chill vibes", tag: "Chill", icon: Moon, accent: "text-[#8ab4d8]", hover: "group-hover:bg-white/[0.04]" },
-  { title: "R&B", sub: "Silk and slow burn", query: "r&b soul", tag: "R&B", icon: Heart, accent: "text-[#b8a6e0]", hover: "group-hover:bg-white/[0.04]" },
-  { title: "Indie", sub: "Off the main road", query: "indie pop", tag: "Indie", icon: Headphones, accent: "text-[#8bc7a8]", hover: "group-hover:bg-white/[0.04]" },
-  { title: "Lo-fi", sub: "Focus / drift", query: "lofi beats", tag: "Lo-fi", icon: Disc3, accent: "text-[#e0a46b]", hover: "group-hover:bg-white/[0.04]" },
-  { title: "Party", sub: "Turn it up", query: "dance party hits", tag: "Party", icon: PartyPopper, accent: "text-[#8aa5e8]", hover: "group-hover:bg-white/[0.04]" },
-];
+const COVER_CACHE_KEY = "dapple:genre-covers:v3";
 
 export default function SearchPage() {
   const [params, setParams] = useSearchParams();
@@ -34,9 +20,44 @@ export default function SearchPage() {
   const navigate = useNavigate();
   const play = usePlayer((s) => s.play);
   const playCollection = usePlayer((s) => s.playCollection);
+  const [covers, setCovers] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    inputRef.current?.focus();
+    if (window.matchMedia("(min-width: 768px)").matches) inputRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    // Cached covers paint immediately; the network refresh replaces them.
+    try {
+      const raw = localStorage.getItem(COVER_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { covers?: Record<string, string> };
+        if (parsed?.covers) setCovers(parsed.covers);
+      }
+    } catch {
+      /* ignore a corrupt cache */
+    }
+
+    let cancelled = false;
+    api
+      .genreCovers()
+      .then(({ genres }) => {
+        if (cancelled) return;
+        const next: Record<string, string> = {};
+        for (const genre of genres) {
+          if (genre.cover) next[genre.id] = genre.cover;
+        }
+        setCovers(next);
+        try {
+          localStorage.setItem(COVER_CACHE_KEY, JSON.stringify({ covers: next }));
+        } catch {
+          /* storage full / private mode */
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -212,10 +233,7 @@ export default function SearchPage() {
             <MediaCard
               key={a.id}
               item={a}
-              onOpen={() => {
-                const parts = a.id.split(":");
-                navigate(parts.length === 3 ? `/collection/${parts[1]}/${parts[2]}` : `/collection/${a.id}`);
-              }}
+              onOpen={() => navigate(collectionPath(a))}
             />
           ))}
         </Shelf>
@@ -231,10 +249,7 @@ export default function SearchPage() {
             <MediaCard
               key={a.id}
               item={a}
-              onOpen={() => {
-                const parts = a.id.split(":");
-                navigate(parts.length === 3 ? `/collection/${parts[1]}/${parts[2]}` : `/collection/${a.id}`);
-              }}
+              onOpen={() => navigate(collectionPath(a))}
             />
           ))}
         </Shelf>
@@ -286,37 +301,24 @@ export default function SearchPage() {
         <div className="space-y-4">
           <div className="flex items-end justify-between px-0.5">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-mute">Explore</p>
-              <h2 className="mt-1 text-[22px] font-bold tracking-tight text-white">What are you in the mood for?</h2>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-mute">Browse</p>
+              <h2 className="mt-1 text-[22px] font-bold tracking-tight text-white">Browse all</h2>
             </div>
-            <p className="text-[11px] text-mute">Tap a lane</p>
+            <p className="hidden text-[11px] text-mute sm:block">Tap a category</p>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {WIDGETS.map((w) => {
-              const Icon = w.icon;
-              return (
-                <button
-                  key={w.title}
-                  onClick={() => setQ(w.query)}
-                  className={`group relative flex min-h-[128px] flex-col justify-between overflow-hidden rounded-2xl border border-white/10 bg-[#111214] p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-white/20 hover:bg-[#141518] active:scale-[0.99] ${w.hover}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/45">
-                        {w.tag}
-                      </span>
-                      <p className="mt-2 text-[20px] font-bold leading-none tracking-tight text-white">{w.title}</p>
-                      <p className="mt-1.5 text-[10.5px] leading-snug text-white/45">{w.sub}</p>
-                    </div>
-                    <Icon size={18} className={`shrink-0 ${w.accent}`} />
-                  </div>
-                  <div className="mt-4 flex items-center gap-1.5 text-[10.5px] font-medium text-white/40 transition-colors group-hover:text-white/75">
-                    <Play size={11} fill="currentColor" />
-                    <span>Listen</span>
-                  </div>
-                </button>
-              );
-            })}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+            {GENRES.map((genre) => (
+              <BrowseCard
+                key={genre.id}
+                genre={genre}
+                cover={covers[genre.id]}
+                onOpen={() =>
+                  navigate(`/genre/${genre.id}`, {
+                    state: { cover: covers[genre.id] },
+                  })
+                }
+              />
+            ))}
           </div>
         </div>
       )}
