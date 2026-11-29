@@ -10,7 +10,8 @@
     "dev:web": "vite",
     "build": "vite build",
     "start": "NODE_ENV=production NODE_OPTIONS=--openssl-legacy-provider node --env-file-if-exists=.env server/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test server/*.test.ts"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "^8.0.1",

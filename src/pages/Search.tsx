@@ -132,9 +132,11 @@ export default function SearchPage() {
       // glued comparison: "seedhemaut" vs "Seedhe Maut"
       if (qs.length >= 4 && ns.startsWith(qs)) return true;
       if (na.startsWith(nq) && nq.length >= 3) return true;
-      // word-level match, tolerating typos like "ed shereen" → "Ed Sheeran"
+      // word-level match, tolerating typos like "ed shereen" → "Ed Sheeran".
+      // Require the query to be just the artist — "knock knock kr$na" names an
+      // artist plus a song, so tracks must stay first.
       const aWords = na.split(" ").filter((w) => w.length > 1);
-      if (aWords.length === 0) return false;
+      if (aWords.length === 0 || aWords.length !== qWords.length) return false;
       const matched = aWords.filter((aw) =>
         qWords.some((qw) => close(aw, qw) || aw.startsWith(qw) || qw.startsWith(aw))
       );

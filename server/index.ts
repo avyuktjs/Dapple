@@ -16,6 +16,7 @@ import { detectLanguage } from "./langdetect.ts";
 import { getActor, getClerkUserId } from "./clerk.ts";
 import { shortId } from "./ids.ts";
 import { importPlaylist } from "./import.ts";
+import { detectArtistIntent, normTitle, rankSearchResults, sameSong } from "./search-rank.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
@@ -119,25 +120,6 @@ async function mapLimit<T, R>(
   return out;
 }
 
-/**
- * Same-song match across re-uploads: exact, one is a whole-word prefix of the
- * other ("naam lofi flip" → "naam"), or the shorter normalized title is a
- * prefix of the longer (≥5 chars). Word-prefix matching lets 4-letter seeds
- * like "Naam" dedupe their re-uploads. Keep in sync with src/lib/store.ts.
- */
-const sameSong = (a: string, b: string): boolean => {
-  if (!a || !b) return false;
-  if (a === b) return true;
-  const aw = a.split(" ").filter(Boolean);
-  const bw = b.split(" ").filter(Boolean);
-  if (!aw.length || !bw.length) return false;
-  const [short, long] = aw.length <= bw.length ? [aw, bw] : [bw, aw];
-  if (short.every((w, i) => long[i] === w)) return true; // word-boundary prefix
-  const sa = short.join(" ");
-  const la = long.join(" ");
-  return sa.length >= 5 && la.startsWith(sa);
-};
-
 /** Deduplicate a track list by normalized title, keeping first occurrence. */
 const dedupeTitles = (tracks: Track[]) => {
   const seen = new Set<string>();
@@ -150,18 +132,6 @@ const dedupeTitles = (tracks: Track[]) => {
   }
   return out;
 };
-
-const normTitle = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/\(.*?\)|\[.*?\]/g, " ")
-    .replace(/feat(\.|uring)?.*$/i, " ")
-    .replace(/ft\..*$/i, " ")
-    .replace(/\b(official|music|video|audio|lyric(al)?s?|remaster(ed)?|slowed|reverb|hd|4k)\b/g, " ")
-    .replace(/\b(lofi|flip|remix|mix|version|edit|cover|unplugged|karaoke|teaser|trailer|mashup|instrumental)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 
 /** Same-language-family filter: hindi≈punjabi (Hindustani umbrella), everything else strict. */
 const LANG_GROUP: Record<string, string[]> = {
@@ -930,10 +900,6 @@ app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
       return result;
     };
 
-    const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
-    const qCompact = compact(q);
-    const qNorm = normTitle(q);
-
     let result = await runSearch(q);
     if (result.tracks.length === 0) {
       // Drop one word at a time from any position; Indian catalogs index loosely
@@ -954,58 +920,17 @@ app.get<{ Querystring: { q?: string } }>("/api/search", async (req) => {
         // Prefer the result with the most tracks / real playlist data
         if (fb.collections?.length && fb.collections.length > collections.length) collections = fb.collections;
       }
-      if (mergedTracks.length) {
-        mergedTracks.sort((a, b) => {
-          // Rank exact-substring matches; tracks whose title contains the FULL phrase win first
-          const haystack = (t: Track) => `${t.title} ${t.artist}`.toLowerCase();
-          const score = (t: Track) => (haystack(t).includes(q.toLowerCase()) ? 1 : 0);
-          return score(b) - score(a);
-        });
-        result = { tracks: mergedTracks, collections };
-      }
+      if (mergedTracks.length) result = { tracks: mergedTracks, collections };
     }
 
-    // Artist-intent boost: when query strongly matches an artist, surface their
-    // songs first and demote unrelated tracks that only match by name/title.
-    const artistMatch = (result.collections ?? []).find((c: any) => {
-      if (c?.kind !== "artist") return false;
-      const cCompact = compact(String(c.title ?? ""));
-      return !!qCompact && (cCompact === qCompact || cCompact.includes(qCompact) || qCompact.includes(cCompact));
-    }) as (Collection & { kind: "artist" }) | undefined;
-
-    if (artistMatch?.id) {
-      const aid = String(artistMatch.id).replace(/^jiosaavn:artist:/, "");
-      const artistTracks = await jiosaavn.artistTracks(aid, 3).catch(() => [] as Track[]);
-      const artistNorm = normTitle(String(artistMatch.title ?? ""));
-      const artistCompact = compact(String(artistMatch.title ?? ""));
-      const isJunkNameMatch = (t: Track) => {
-        const tCompact = compact(t.title);
-        const tNorm = normTitle(t.title);
-        const nameLike = tCompact === qCompact || tCompact === artistCompact || tNorm === qNorm || tNorm === artistNorm;
-        if (!nameLike) return false;
-        const artistHay = compact(`${t.artist} ${t.artistId ?? ""}`);
-        return !artistHay.includes(artistCompact);
-      };
-
-      const seenIds = new Set<string>();
-      const seenTitles: string[] = [];
-      const merged: Track[] = [];
-      const push = (t: Track) => {
-        if (!t?.id || seenIds.has(t.id)) return;
-        const nt = normTitle(t.title);
-        if (nt && seenTitles.some((s) => sameSong(s, nt))) return;
-        seenIds.add(t.id);
-        if (nt) seenTitles.push(nt);
-        merged.push(t);
-      };
-
-      for (const t of artistTracks) push(t);
-      for (const t of result.tracks) {
-        if (isJunkNameMatch(t)) continue;
-        push(t);
-      }
-      result = { ...result, tracks: merged };
-    }
+    // Fetch the artist's top songs only when the query actually names an artist.
+    // Ranking (not blind prepending) decides whether a title match or an artist
+    // track belongs at the top — e.g. "knock knock kr$na" keeps Knock Knock #1.
+    const artistMatch = detectArtistIntent(q, result.collections ?? []);
+    const artistTracks = artistMatch
+      ? await jiosaavn.artistTracks(artistMatch.id.replace(/^jiosaavn:artist:/, ""), 3).catch(() => [] as Track[])
+      : [];
+    result = rankSearchResults(q, result, artistTracks);
 
     searchCache.set(cacheKey, result);
     return result;
