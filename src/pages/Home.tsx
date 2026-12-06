@@ -7,7 +7,6 @@ import {
   Search,
   TrendingUp,
   Flame,
-  Sparkles,
   Clock,
   Music2,
 } from "lucide-react";
@@ -143,13 +142,6 @@ export default function HomePage() {
     [history],
   );
   const trendingTracks = displayTracks.slice(0, 10);
-  const trendingIds = new Set(trendingTracks.map((t) => t.id));
-  const recentIds = new Set(recentTracks.map((t) => t.id));
-  // Suggestions continue after the trending block and skip anything already
-  // played recently, so the same song never appears twice on the page.
-  const suggested = displayTracks
-    .filter((t) => !trendingIds.has(t.id) && !recentIds.has(t.id))
-    .slice(0, 12);
 
   const weeklyPlaylists = rotate(langPlaylists ?? data?.playlists ?? [], Math.floor(dayIndex / 7));
 
@@ -304,7 +296,9 @@ export default function HomePage() {
         </section>
       )}
 
-      <ForYou language={lang} />
+      {/* Remount on language change so the old language's shelves never flash
+          while the new mix is being read or rebuilt. */}
+      <ForYou key={lang ?? "all"} language={lang} />
 
       {/* ── Trending now ── */}
       {trendingTracks.length > 0 && (
@@ -340,18 +334,6 @@ export default function HomePage() {
               />
             ))}
           </HScroller>
-        </section>
-      )}
-
-      {/* ── Suggested for you ── */}
-      {suggested.length > 0 && (
-        <section>
-          <SectionLabel icon={<Sparkles size={15} />} title="Suggested for you" />
-          <div className="mt-4 grid grid-cols-1 gap-1 md:grid-cols-2">
-            {suggested.map((track, i) => (
-              <SuggestRow key={`${track.id}-${i}`} track={track} onPlay={(t) => play(t)} />
-            ))}
-          </div>
         </section>
       )}
 
@@ -479,36 +461,6 @@ function TrendRow({
       <button onClick={() => onPlay(track)} className="min-w-0 flex-1 text-left">
         <p className="truncate text-[13px] font-semibold leading-tight text-white">{track.title}</p>
         <p className="truncate text-[11px] text-white/40">{track.artist}</p>
-      </button>
-      <button
-        onClick={() => enqueue(track)}
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/30 opacity-70 transition hover:bg-white/8 hover:text-white hover:opacity-100"
-        aria-label="Add to queue"
-      >
-        <ListPlus size={15} />
-      </button>
-      <TrackOptionsMenuButton track={track} queue={[track]} index={0} compact className="shrink-0" />
-    </div>
-  );
-}
-
-/* ── Suggest row ── */
-function SuggestRow({
-  track,
-  onPlay,
-}: {
-  track: Track;
-  onPlay: (t: Track) => void;
-}) {
-  const enqueue = usePlayer((s) => s.enqueue);
-  return (
-    <div className="group flex items-center gap-3 rounded-xl px-3 py-2.5 transition hover:bg-white/5">
-      <button onClick={() => onPlay(track)} className="shrink-0">
-        <Artwork src={track.artwork} alt={track.title} className="h-11 w-11" rounded="rounded-lg" size={150} />
-      </button>
-      <button onClick={() => onPlay(track)} className="min-w-0 flex-1 text-left">
-        <p className="truncate text-[13.5px] font-semibold leading-tight text-white">{track.title}</p>
-        <p className="truncate text-[11.5px] text-white/40">{track.artist}</p>
       </button>
       <button
         onClick={() => enqueue(track)}

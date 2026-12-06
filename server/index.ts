@@ -22,7 +22,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "warn" } });
 
 /** Shipped app version — bump alongside android/app/build.gradle versionName. */
-const APP_VERSION = "6.7";
+const APP_VERSION = "6.8";
 
 await app.register(fastifyWebsocket);
 await app.register(fastifyCompress, {
@@ -582,8 +582,13 @@ app.get<{ Querystring: { country?: string } }>("/api/popular-albums", async (req
 
 app.get("/api/home", async () => {
   try {
-    return await swr(homeSwr, "home", 2 * 60_000, 60 * 60_000, () => jiosaavn.home());
+    const data = await swr(homeSwr, "home", 2 * 60_000, 60 * 60_000, () => jiosaavn.home());
+    // Don't pin a transient upstream miss for the full stale window — the
+    // next visit should try again instead of showing an empty home page.
+    if (!data?.sections?.length) homeSwr.delete("home");
+    return data;
   } catch {
+    homeSwr.delete("home");
     return { sections: [], playlists: [], localCount: 0 };
   }
 });
@@ -1366,11 +1371,14 @@ app.post<{ Body: { url: string } }>("/api/import", async (req, reply) => {
   }
 });
 
-app.get("/api/history", async (req, reply) => {
+app.get<{ Querystring: { limit?: string } }>("/api/history", async (req, reply) => {
   const userId = await getClerkUserId(req);
   // Signed-out browsers own their history locally; never expose the shared bucket.
   if (!userId) return reply.code(401).send({ error: "sign_in_required" });
-  return history.list(60, userId);
+  // The taste model needs play events, not just the latest unique tracks, so
+  // allow a larger window than the 60-row History tab.
+  const limit = Math.min(500, Math.max(10, Number(req.query.limit) || 60));
+  return history.list(limit, userId);
 });
 app.post<{ Body: { track: Track } }>("/api/history", async (req) => {
   const userId = await getClerkUserId(req);

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Lyrics, Playlist, Track } from "../../shared/types";
 import { api, streamUrl } from "./api";
+import { MAX_PLAYS, mergePlays, uniqueRecent, type Play } from "./taste";
 
 let lastHistoryTrack = "";
 let lastHistoryAt = 0;
@@ -170,8 +171,11 @@ interface State {
 
   favorites: Track[];
   playlists: Playlist[];
-  history: { track: Track; playedAt: number }[];
-  /** Bumped when the library loads so taste shelves rebuild from synced data. */
+  /** One row per track, newest first — what the History tab shows. */
+  history: Play[];
+  /** Every play event, repeats included — the signal the taste model scores. */
+  plays: Play[];
+  /** Bumped when favourites or synced history change so taste shelves can rebuild. */
   libraryVersion: number;
   downloaded: string[];
   batterySaver: boolean;
@@ -488,11 +492,14 @@ export const usePlayer = create<State>((set, get) => {
         void api.lastfmNowPlaying({ artist: track.artist, title: track.title, album: track.album ?? undefined, duration: track.duration }).catch(() => {});
       }
       // Recent plays stay on this device and also sync to the signed-in account.
+      // `plays` keeps repeats (taste signal); `history` keeps one row per track.
       set((s) => {
-        const filtered = s.history.filter((h) => h.track.id !== track.id);
-        const next = [{ track, playedAt: Date.now() }, ...filtered].slice(0, 60);
-        LS.set("history", next);
-        return { history: next };
+        const playedAt = Date.now();
+        const plays = [{ track, playedAt }, ...(s.plays ?? [])].slice(0, MAX_PLAYS);
+        const history = uniqueRecent(plays, 60);
+        LS.set("plays", plays);
+        LS.set("history", history);
+        return { plays, history };
       });
       // One request per new track, not per play/pause or resume.
       if (track.id !== lastHistoryTrack || Date.now() - lastHistoryAt > 30_000) {
@@ -575,7 +582,12 @@ export const usePlayer = create<State>((set, get) => {
 
     favorites: [],
     playlists: [],
-    history: LS.get<{ track: Track; playedAt: number }[]>("history", []),
+    history: LS.get<Play[]>("history", []),
+    // Older installs only kept unique history; seed plays from it once.
+    plays: (() => {
+      const plays = LS.get<Play[]>("plays", []);
+      return plays.length ? plays : LS.get<Play[]>("history", []);
+    })(),
     libraryVersion: 0,
     downloaded: LS.get<string[]>("downloaded", []),
     batterySaver: LS.get<boolean>("batterySaver", false),
@@ -988,44 +1000,51 @@ export const usePlayer = create<State>((set, get) => {
       const [favorites, playlists, serverHistory] = await Promise.all([
         api.favorites().catch(() => []),
         api.playlists().catch(() => []),
-        api.history().catch(() => []),
+        api.history(MAX_PLAYS).catch(() => []),
       ]);
-      const local = LS.get<{ track: Track; playedAt: number }[]>("history", []);
-      let history = local;
-      let merged = false;
-      if (serverHistory.length) {
-        const byId = new Map<string, { track: Track; playedAt: number }>();
-        for (const h of [...local, ...serverHistory]) {
-          const prev = byId.get(h.track.id);
-          if (!prev || h.playedAt > prev.playedAt) byId.set(h.track.id, h);
-        }
-        history = [...byId.values()].sort((a, b) => b.playedAt - a.playedAt).slice(0, 60);
-        LS.set("history", history);
-        merged = true;
-      }
-      // Move plays already on this device into the account. The server dedupes,
-      // so this is safe on every load (and a no-op while signed out).
-      if (local.length) void api.addHistoryBulk(local.slice(0, 60)).catch(() => {});
-      if (merged) {
-        // Rebuild the taste shelves from freshly synced history.
-        try {
-          for (let i = localStorage.length - 1; i >= 0; i--) {
-            const key = localStorage.key(i);
-            if (key?.startsWith("dapple:taste:")) localStorage.removeItem(key);
+      const localPlays = LS.get<Play[]>("plays", LS.get<Play[]>("history", []));
+      // Play events (not unique tracks) are the taste signal: a song played six
+      // times should outrank one played once.
+      const plays = mergePlays(localPlays, serverHistory, MAX_PLAYS);
+      const history = uniqueRecent(plays, 60);
+      LS.set("plays", plays);
+      LS.set("history", history);
+      // Move plays already on this device into the account in batches. The
+      // server dedupes by track + timestamp, so this is safe on every load
+      // (and a no-op while signed out).
+      if (localPlays.length) {
+        void (async () => {
+          for (let i = 0; i < localPlays.length; i += 100) {
+            await api.addHistoryBulk(localPlays.slice(i, i + 100)).catch(() => {});
           }
-        } catch { /* storage unavailable */ }
+        })();
       }
-      set((s) => ({ favorites, playlists, history, libraryVersion: s.libraryVersion + 1 }));
+      // `libraryVersion` is the rebuild signal. The stored mix is deliberately
+      // kept here: clearing it would bypass the 5-minute sync cooldown and
+      // rebuild For You on every launch.
+      set((s) => ({
+        favorites,
+        playlists,
+        history,
+        plays,
+        libraryVersion: s.libraryVersion + 1,
+      }));
     },
 
     toggleFavorite: async (t) => {
       const has = get().favorites.some((f) => f.id === t.id);
       if (has) {
-        set((s) => ({ favorites: s.favorites.filter((f) => f.id !== t.id) }));
+        set((s) => ({
+          favorites: s.favorites.filter((f) => f.id !== t.id),
+          libraryVersion: s.libraryVersion + 1,
+        }));
         await api.removeFavorite(t.id).catch(() => {});
         get().notify("Removed from favorites");
       } else {
-        set((s) => ({ favorites: [t, ...s.favorites] }));
+        set((s) => ({
+          favorites: [t, ...s.favorites],
+          libraryVersion: s.libraryVersion + 1,
+        }));
         await api.addFavorite(t).catch(() => {});
         get().notify("Added to favorites");
       }

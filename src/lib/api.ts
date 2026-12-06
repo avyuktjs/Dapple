@@ -101,7 +101,7 @@ export const api = {
   removeFavorite: (id: string) =>
     json<{ ok: true }>(`/api/favorites/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  history: () => json<{ track: Track; playedAt: number }[]>("/api/history"),
+  history: (limit = 60) => json<{ track: Track; playedAt: number }[]>(`/api/history?limit=${limit}`),
   addHistory: (t: Track) =>
     json<{ ok: true }>("/api/history", { method: "POST", body: JSON.stringify({ track: t }) }),
   addHistoryBulk: (items: { track: Track; playedAt: number }[]) =>

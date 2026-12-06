@@ -10,6 +10,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    title: "6.8 — Taste model + For You + home cache fix",
+    date: "2026-12-06",
+    changes: [
+      "Taste model: plays (with repeats) are the ranking signal, history keeps one row per track — For You shelves rebuild from real play behaviour",
+      "For You shelf rewritten on top of the taste model (history + favourites + related + artist affinity)",
+      "Home page: transient upstream miss no longer pins an empty cache for the full stale window",
+      "History API: accepts a limit query param (taste model needs full play events, History tab shows unique recent)",
+    ],
+  },
+  {
     title: "6.7 — Banner polish + reload fix + player spacing (final bump)",
     date: "2026-11-28",
     changes: [
@@ -205,4 +215,4 @@ export const CHANGELOG: ChangelogEntry[] = [
 ];
 
 /** Current app version displayed in the UI footer. */
-export const APP_VERSION = "6.7";
+export const APP_VERSION = "6.8";
