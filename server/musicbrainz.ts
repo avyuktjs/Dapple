@@ -5,7 +5,7 @@
 import type { Collection, CollectionDetail, Track } from "../shared/types.ts";
 
 const BASE = "https://musicbrainz.org/ws/2";
-const USER_AGENT = "Dapple/0.1 (https://music.vishaljadhav.me)";
+const USER_AGENT = "Dapple/0.1 (https://dapple.bond)";
 
 async function api<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {

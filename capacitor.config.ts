@@ -8,7 +8,7 @@ const config: CapacitorConfig = {
   // context Clerk and the streaming APIs expect. It also means fixes ship
   // instantly — no stale bundles, no per-release rebuilds needed.
   server: {
-    url: 'https://music.vishaljadhav.me/',
+    url: 'https://dapple.bond/',
     cleartext: false,
   },
   plugins: {

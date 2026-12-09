@@ -149,7 +149,7 @@ const DEFS: PluginDef[] = [
         key: "contact",
         label: "Contact URL/email",
         type: "text",
-        placeholder: "https://music.vishaljadhav.me",
+        placeholder: "https://dapple.bond",
         hint: "MusicBrainz asks API clients to identify themselves.",
       },
     ],

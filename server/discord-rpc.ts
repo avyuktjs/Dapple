@@ -204,7 +204,7 @@ function activityFor(state: PresenceState): any | null {
 
   const largeImageKey = (process.env.DISCORD_RPC_LARGE_IMAGE ?? "").trim() || undefined;
   const smallImageKey = (process.env.DISCORD_RPC_SMALL_IMAGE ?? "").trim() || undefined;
-  const buttonUrl = (process.env.DISCORD_RPC_BUTTON_URL ?? "https://music.vishaljadhav.me/").trim();
+  const buttonUrl = (process.env.DISCORD_RPC_BUTTON_URL ?? "https://dapple.bond/").trim();
 
   const assets: any = {};
   const artwork = typeof track.artwork === "string" ? track.artwork.trim() : "";
